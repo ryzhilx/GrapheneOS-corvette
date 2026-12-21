@@ -1,0 +1,37 @@
+[
+  {
+    "repository": "crdroidandroid/android_kernel_oneplus_sm8650",
+    "target_path": "kernel/oneplus/sm8650"
+  },
+  {
+    "repository": "crdroidandroid/android_kernel_oneplus_sm8650-devicetrees",
+    "target_path": "kernel/oneplus/sm8650-devicetrees"
+  },
+  {
+    "repository": "crdroidandroid/android_kernel_oneplus_sm8650-modules",
+    "target_path": "kernel/oneplus/sm8650-modules"
+  },
+  {
+    "repository": "crdroidandroid/android_hardware_oplus",
+    "target_path": "hardware/oplus"
+  },
+  {
+    "repository": "crdroidandroid/android_packages_apps_LunarisDolby",
+    "target_path": "packages/apps/LunarisDolby"
+  },
+  {
+    "repository": "crdroidandroid/proprietary_vendor_oneplus_dolby",
+    "target_path": "vendor/oneplus/dolby",
+    "remote": "crdroid-gitlab"
+  },
+  {
+    "repository": "crdroidandroid/proprietary_vendor_oneplus_ir",
+    "target_path": "vendor/oneplus/ir",
+    "remote": "crdroid-gitlab"
+  },
+  {
+    "repository": "TheMuppets/proprietary_vendor_oneplus_sm8650-common",
+    "target_path": "vendor/oneplus/sm8650-common",
+    "branch": "lineage-24.0"
+  }
+]
