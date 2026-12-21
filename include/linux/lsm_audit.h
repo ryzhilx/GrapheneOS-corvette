@@ -1,4 +1,5 @@
 /* SPDX-License-Identifier: GPL-2.0 */
+/* Modified for PJX110 on 2026-12-21. */
 /*
  * Common LSM logging functions
  * Heavily borrowed from selinux/avc.h

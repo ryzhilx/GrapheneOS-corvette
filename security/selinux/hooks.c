@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: GPL-2.0-only
+/* Modified for PJX110 on 2026-12-21. */
 /*
  *  NSA Security-Enhanced Linux (SELinux) security module
  *
