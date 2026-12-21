@@ -1,8 +1,14 @@
 diff --git a/fs/proc/base.c b/fs/proc/base.c
-index 30b45fbfb6079c8eeef9e736af0ad6575e2c682d..79b7aff630461d4f8b39950959686edcb81769af 100644
+index 30b45fbfb6079c8eeef9e736af0ad6575e2c682d..e74363cc39310e3afe6c5cbf9e7a255236997420 100644
 --- a/fs/proc/base.c
 +++ b/fs/proc/base.c
-@@ -2906,6 +2906,7 @@ LSM_DIR_OPS(apparmor);
+@@ -1,4 +1,5 @@
+ // SPDX-License-Identifier: GPL-2.0
++/* Modified for PJX110 on 2026-12-21. */
+ /*
+  *  linux/fs/proc/base.c
+  *
+@@ -2906,6 +2907,7 @@ LSM_DIR_OPS(apparmor);
  
  static const struct pid_entry attr_dir_stuff[] = {
  	ATTR(NULL, "current",		0666),
@@ -11,10 +17,16 @@ index 30b45fbfb6079c8eeef9e736af0ad6575e2c682d..79b7aff630461d4f8b39950959686edc
  	ATTR(NULL, "exec",		0666),
  	ATTR(NULL, "fscreate",		0666),
 diff --git a/include/linux/lsm_audit.h b/include/linux/lsm_audit.h
-index 97a8b21eb03339166c96e94743148e9e96fb2bc4..669581ad395a6618897522a35057e96b22ba517f 100644
+index 97a8b21eb03339166c96e94743148e9e96fb2bc4..e7512609b694734c5f001ec90247bd617b9da332 100644
 --- a/include/linux/lsm_audit.h
 +++ b/include/linux/lsm_audit.h
-@@ -122,6 +122,9 @@ int ipv4_skb_to_auditdata(struct sk_buff *skb,
+@@ -1,4 +1,5 @@
+ /* SPDX-License-Identifier: GPL-2.0 */
++/* Modified for PJX110 on 2026-12-21. */
+ /*
+  * Common LSM logging functions
+  * Heavily borrowed from selinux/avc.h
+@@ -122,6 +123,9 @@ int ipv4_skb_to_auditdata(struct sk_buff *skb,
  int ipv6_skb_to_auditdata(struct sk_buff *skb,
  		struct common_audit_data *ad, u8 *proto);
  
@@ -25,10 +37,16 @@ index 97a8b21eb03339166c96e94743148e9e96fb2bc4..669581ad395a6618897522a35057e96b
  	void (*pre_audit)(struct audit_buffer *, void *),
  	void (*post_audit)(struct audit_buffer *, void *));
 diff --git a/include/uapi/linux/audit.h b/include/uapi/linux/audit.h
-index d676ed2b246ec269a23f005e4b89c46dfb4504b4..b58cf764e31d517ee16a5161b8da2b1c94b73c43 100644
+index d676ed2b246ec269a23f005e4b89c46dfb4504b4..fc34c52645e0de69282195faa66196421e9212d5 100644
 --- a/include/uapi/linux/audit.h
 +++ b/include/uapi/linux/audit.h
-@@ -143,6 +143,7 @@
+@@ -1,4 +1,5 @@
+ /* SPDX-License-Identifier: GPL-2.0+ WITH Linux-syscall-note */
++/* Modified for PJX110 on 2026-12-21. */
+ /* audit.h -- Auditing support
+  *
+  * Copyright 2003-2004 Red Hat Inc., Durham, North Carolina.
+@@ -143,6 +144,7 @@
  #define AUDIT_MAC_UNLBL_STCDEL	1417	/* NetLabel: del a static label */
  #define AUDIT_MAC_CALIPSO_ADD	1418	/* NetLabel: add CALIPSO DOI entry */
  #define AUDIT_MAC_CALIPSO_DEL	1419	/* NetLabel: del CALIPSO DOI entry */
@@ -37,10 +55,16 @@ index d676ed2b246ec269a23f005e4b89c46dfb4504b4..b58cf764e31d517ee16a5161b8da2b1c
  #define AUDIT_FIRST_KERN_ANOM_MSG   1700
  #define AUDIT_LAST_KERN_ANOM_MSG    1799
 diff --git a/security/lsm_audit.c b/security/lsm_audit.c
-index 75cc3f8d2a4245198e44f579ef3b60798f5837f6..74ca51a441ef42bf38ca4dc598e51cabe71d8b8d 100644
+index 75cc3f8d2a4245198e44f579ef3b60798f5837f6..adce76810e12f0ca03691ede9eee0e65749ffdc3 100644
 --- a/security/lsm_audit.c
 +++ b/security/lsm_audit.c
-@@ -193,7 +193,7 @@ static inline void print_ipv4_addr(struct audit_buffer *ab, __be32 addr,
+@@ -1,4 +1,5 @@
+ // SPDX-License-Identifier: GPL-2.0-only
++/* Modified for PJX110 on 2026-12-21. */
+ /*
+  * common LSM auditing functions
+  *
+@@ -193,7 +194,7 @@ static inline void print_ipv4_addr(struct audit_buffer *ab, __be32 addr,
   * @a : common audit data
   *
   */
@@ -50,10 +74,16 @@ index 75cc3f8d2a4245198e44f579ef3b60798f5837f6..74ca51a441ef42bf38ca4dc598e51cab
  {
  	char comm[sizeof(current->comm)];
 diff --git a/security/selinux/hooks.c b/security/selinux/hooks.c
-index 5789becd575edfd60fc25487177641d0f57de226..c82a2c07c082d6f3649ccd272a81e14c27b40f83 100644
+index 5789becd575edfd60fc25487177641d0f57de226..b4a2b0752491eacd405816c555a9e023035d06af 100644
 --- a/security/selinux/hooks.c
 +++ b/security/selinux/hooks.c
-@@ -228,6 +228,59 @@ static inline u32 cred_sid(const struct cred *cred)
+@@ -1,4 +1,5 @@
+ // SPDX-License-Identifier: GPL-2.0-only
++/* Modified for PJX110 on 2026-12-21. */
+ /*
+  *  NSA Security-Enhanced Linux (SELinux) security module
+  *
+@@ -228,6 +229,59 @@ static inline u32 cred_sid(const struct cred *cred)
  	return tsec->sid;
  }
  
@@ -113,7 +143,7 @@ index 5789becd575edfd60fc25487177641d0f57de226..c82a2c07c082d6f3649ccd272a81e14c
  /*
   * get the objective security ID of a task
   */
-@@ -1616,6 +1669,62 @@ static int cred_has_capability(const struct cred *cred,
+@@ -1616,6 +1670,62 @@ static int cred_has_capability(const struct cred *cred,
  	return rc;
  }
  
@@ -176,7 +206,7 @@ index 5789becd575edfd60fc25487177641d0f57de226..c82a2c07c082d6f3649ccd272a81e14c
  /* Check whether a task has a particular permission to an inode.
     The 'adp' parameter is optional and allows other audit
     data to be passed (e.g. the dentry). */
-@@ -1626,6 +1735,7 @@ static int inode_has_perm(const struct cred *cred,
+@@ -1626,6 +1736,7 @@ static int inode_has_perm(const struct cred *cred,
  {
  	struct inode_security_struct *isec;
  	u32 sid;
@@ -184,7 +214,7 @@ index 5789becd575edfd60fc25487177641d0f57de226..c82a2c07c082d6f3649ccd272a81e14c
  
  	validate_creds(cred);
  
-@@ -1635,8 +1745,13 @@ static int inode_has_perm(const struct cred *cred,
+@@ -1635,8 +1746,13 @@ static int inode_has_perm(const struct cred *cred,
  	sid = cred_sid(cred);
  	isec = selinux_inode(inode);
  
@@ -199,7 +229,7 @@ index 5789becd575edfd60fc25487177641d0f57de226..c82a2c07c082d6f3649ccd272a81e14c
  }
  
  /* Same as inode_has_perm, but pass explicit audit data containing
-@@ -2072,25 +2187,58 @@ static int selinux_binder_transfer_file(const struct cred *from,
+@@ -2072,25 +2188,58 @@ static int selinux_binder_transfer_file(const struct cred *from,
  			    &ad);
  }
  
@@ -263,7 +293,7 @@ index 5789becd575edfd60fc25487177641d0f57de226..c82a2c07c082d6f3649ccd272a81e14c
  }
  
  static int selinux_capget(struct task_struct *target, kernel_cap_t *effective,
-@@ -2290,6 +2438,7 @@ static int selinux_bprm_creds_for_exec(struct linux_binprm *bprm)
+@@ -2290,6 +2439,7 @@ static int selinux_bprm_creds_for_exec(struct linux_binprm *bprm)
  	struct common_audit_data ad;
  	struct inode *inode = file_inode(bprm->file);
  	int rc;
@@ -271,7 +301,7 @@ index 5789becd575edfd60fc25487177641d0f57de226..c82a2c07c082d6f3649ccd272a81e14c
  
  	/* SELinux context only depends on initial program or script and not
  	 * the script interpreter */
-@@ -2342,6 +2491,17 @@ static int selinux_bprm_creds_for_exec(struct linux_binprm *bprm)
+@@ -2342,6 +2492,17 @@ static int selinux_bprm_creds_for_exec(struct linux_binprm *bprm)
  				  SECCLASS_FILE, FILE__EXECUTE_NO_TRANS, &ad);
  		if (rc)
  			return rc;
@@ -289,7 +319,7 @@ index 5789becd575edfd60fc25487177641d0f57de226..c82a2c07c082d6f3649ccd272a81e14c
  	} else {
  		/* Check permissions for the transition. */
  		rc = avc_has_perm(&selinux_state,
-@@ -3121,6 +3281,11 @@ static int selinux_inode_permission(struct inode *inode, int mask)
+@@ -3121,6 +3282,11 @@ static int selinux_inode_permission(struct inode *inode, int mask)
  	rc = avc_has_perm_noaudit(&selinux_state,
  				  sid, isec->sid, isec->sclass, perms, 0,
  				  &avd);
@@ -301,7 +331,7 @@ index 5789becd575edfd60fc25487177641d0f57de226..c82a2c07c082d6f3649ccd272a81e14c
  	audited = avc_audit_required(perms, &avd, rc,
  				     from_access ? FILE__AUDIT_ACCESS : 0,
  				     &denied);
-@@ -3770,6 +3935,14 @@ static int file_map_prot_check(struct file *file, unsigned long prot, int shared
+@@ -3770,6 +3936,14 @@ static int file_map_prot_check(struct file *file, unsigned long prot, int shared
  		rc = avc_has_perm(&selinux_state,
  				  sid, sid, SECCLASS_PROCESS,
  				  PROCESS__EXECMEM, NULL);
@@ -316,7 +346,7 @@ index 5789becd575edfd60fc25487177641d0f57de226..c82a2c07c082d6f3649ccd272a81e14c
  		if (rc)
  			goto error;
  	}
-@@ -6418,6 +6591,8 @@ static int selinux_getprocattr(struct task_struct *p,
+@@ -6418,6 +6592,8 @@ static int selinux_getprocattr(struct task_struct *p,
  {
  	const struct task_security_struct *__tsec;
  	u32 sid;
@@ -325,7 +355,7 @@ index 5789becd575edfd60fc25487177641d0f57de226..c82a2c07c082d6f3649ccd272a81e14c
  	int error;
  	unsigned len;
  
-@@ -6434,9 +6609,10 @@ static int selinux_getprocattr(struct task_struct *p,
+@@ -6434,9 +6610,10 @@ static int selinux_getprocattr(struct task_struct *p,
  
  	if (!strcmp(name, "current"))
  		sid = __tsec->sid;
@@ -338,7 +368,7 @@ index 5789becd575edfd60fc25487177641d0f57de226..c82a2c07c082d6f3649ccd272a81e14c
  		sid = __tsec->exec_sid;
  	else if (!strcmp(name, "fscreate"))
  		sid = __tsec->create_sid;
-@@ -6444,12 +6620,38 @@ static int selinux_getprocattr(struct task_struct *p,
+@@ -6444,12 +6621,38 @@ static int selinux_getprocattr(struct task_struct *p,
  		sid = __tsec->keycreate_sid;
  	else if (!strcmp(name, "sockcreate"))
  		sid = __tsec->sockcreate_sid;
@@ -377,7 +407,7 @@ index 5789becd575edfd60fc25487177641d0f57de226..c82a2c07c082d6f3649ccd272a81e14c
  	if (!sid)
  		return 0;
  
-@@ -6467,9 +6669,10 @@ static int selinux_setprocattr(const char *name, void *value, size_t size)
+@@ -6467,9 +6670,10 @@ static int selinux_setprocattr(const char *name, void *value, size_t size)
  {
  	struct task_security_struct *tsec;
  	struct cred *new;
@@ -389,7 +419,7 @@ index 5789becd575edfd60fc25487177641d0f57de226..c82a2c07c082d6f3649ccd272a81e14c
  
  	/*
  	 * Basic control over ability to set these attributes at all.
-@@ -6490,7 +6693,7 @@ static int selinux_setprocattr(const char *name, void *value, size_t size)
+@@ -6490,7 +6694,7 @@ static int selinux_setprocattr(const char *name, void *value, size_t size)
  		error = avc_has_perm(&selinux_state,
  				     mysid, mysid, SECCLASS_PROCESS,
  				     PROCESS__SETSOCKCREATE, NULL);
@@ -398,7 +428,7 @@ index 5789becd575edfd60fc25487177641d0f57de226..c82a2c07c082d6f3649ccd272a81e14c
  		error = avc_has_perm(&selinux_state,
  				     mysid, mysid, SECCLASS_PROCESS,
  				     PROCESS__SETCURRENT, NULL);
-@@ -6500,7 +6703,7 @@ static int selinux_setprocattr(const char *name, void *value, size_t size)
+@@ -6500,7 +6704,7 @@ static int selinux_setprocattr(const char *name, void *value, size_t size)
  		return error;
  
  	/* Obtain a SID for the context, if one was specified. */
@@ -407,7 +437,7 @@ index 5789becd575edfd60fc25487177641d0f57de226..c82a2c07c082d6f3649ccd272a81e14c
  		if (str[size-1] == '\n') {
  			str[size-1] = 0;
  			size--;
-@@ -6594,6 +6797,38 @@ static int selinux_setprocattr(const char *name, void *value, size_t size)
+@@ -6594,6 +6798,38 @@ static int selinux_setprocattr(const char *name, void *value, size_t size)
  		}
  
  		tsec->sid = sid;
@@ -447,10 +477,16 @@ index 5789becd575edfd60fc25487177641d0f57de226..c82a2c07c082d6f3649ccd272a81e14c
  		error = -EINVAL;
  		goto abort_change;
 diff --git a/security/selinux/include/objsec.h b/security/selinux/include/objsec.h
-index 2953132408bf69235cddecf86f8f79bb8e0afd8c..8bf338229bc6b732ed94ab79a988db3b1392631e 100644
+index 2953132408bf69235cddecf86f8f79bb8e0afd8c..591b6b5e8b937bad1e7784b6090b8d40c24a942c 100644
 --- a/security/selinux/include/objsec.h
 +++ b/security/selinux/include/objsec.h
-@@ -35,8 +35,39 @@ struct task_security_struct {
+@@ -1,4 +1,5 @@
+ /* SPDX-License-Identifier: GPL-2.0-only */
++/* Modified for PJX110 on 2026-12-21. */
+ /*
+  *  NSA Security-Enhanced Linux (SELinux) security module
+  *
+@@ -35,8 +36,39 @@ struct task_security_struct {
  	u32 create_sid;		/* fscreate SID */
  	u32 keycreate_sid;	/* keycreate SID */
  	u32 sockcreate_sid;	/* fscreate SID */
@@ -491,10 +527,16 @@ index 2953132408bf69235cddecf86f8f79bb8e0afd8c..8bf338229bc6b732ed94ab79a988db3b
  	LABEL_INVALID,		/* invalid or not initialized */
  	LABEL_INITIALIZED,	/* initialized */
 diff --git a/security/selinux/include/security.h b/security/selinux/include/security.h
-index ad59c4c02394c27b194e54ddd96a28bbd441fe91..714c90e1ebe2d1cf6516439c85586fbcf92b4041 100644
+index ad59c4c02394c27b194e54ddd96a28bbd441fe91..81396efc2aea9ced9356f54a16aa1eb0e02b0b2b 100644
 --- a/security/selinux/include/security.h
 +++ b/security/selinux/include/security.h
-@@ -89,6 +89,18 @@ extern int selinux_enabled_boot;
+@@ -1,4 +1,5 @@
+ /* SPDX-License-Identifier: GPL-2.0 */
++/* Modified for PJX110 on 2026-12-21. */
+ /*
+  * Security server interface.
+  *
+@@ -89,6 +90,18 @@ extern int selinux_enabled_boot;
  struct selinux_avc;
  struct selinux_policy;
  
@@ -513,7 +555,7 @@ index ad59c4c02394c27b194e54ddd96a28bbd441fe91..714c90e1ebe2d1cf6516439c85586fbc
  struct selinux_state {
  #ifdef CONFIG_SECURITY_SELINUX_DISABLE
  	bool disabled;
-@@ -102,6 +114,8 @@ struct selinux_state {
+@@ -102,6 +115,8 @@ struct selinux_state {
  	bool android_netlink_route;
  	bool android_netlink_getneigh;
  
@@ -522,7 +564,7 @@ index ad59c4c02394c27b194e54ddd96a28bbd441fe91..714c90e1ebe2d1cf6516439c85586fbc
  	struct page *status_page;
  	struct mutex status_lock;
  
-@@ -334,6 +348,8 @@ int security_change_sid(struct selinux_state *state, u32 ssid, u32 tsid,
+@@ -334,6 +349,8 @@ int security_change_sid(struct selinux_state *state, u32 ssid, u32 tsid,
  int security_sid_to_context(struct selinux_state *state, u32 sid,
  			    char **scontext, u32 *scontext_len);
  
@@ -532,10 +574,16 @@ index ad59c4c02394c27b194e54ddd96a28bbd441fe91..714c90e1ebe2d1cf6516439c85586fbc
  				  u32 sid, char **scontext, u32 *scontext_len);
  
 diff --git a/security/selinux/selinuxfs.c b/security/selinux/selinuxfs.c
-index 755325a94a86de8e8f27d19b9ddc283c74fc24b4..6910b3b915308eac3e49a49906131c26f7b3ac51 100644
+index 755325a94a86de8e8f27d19b9ddc283c74fc24b4..3916428fbc15e0dc235217764fb01db756a42257 100644
 --- a/security/selinux/selinuxfs.c
 +++ b/security/selinux/selinuxfs.c
-@@ -42,6 +42,8 @@
+@@ -1,4 +1,5 @@
+ // SPDX-License-Identifier: GPL-2.0-only
++/* Modified for PJX110 on 2026-12-21. */
+ /* Updated: Karl MacMillan <kmacmillan@tresys.com>
+  *
+  *	Added conditional policy language extensions
+@@ -42,6 +43,8 @@
  #include "objsec.h"
  #include "conditional.h"
  #include "ima.h"
@@ -544,7 +592,7 @@ index 755325a94a86de8e8f27d19b9ddc283c74fc24b4..6910b3b915308eac3e49a49906131c26
  
  enum sel_inos {
  	SEL_ROOT_INO = 2,
-@@ -612,6 +614,37 @@ out:
+@@ -612,6 +615,37 @@ out:
  	return ret;
  }
  
@@ -582,7 +630,7 @@ index 755325a94a86de8e8f27d19b9ddc283c74fc24b4..6910b3b915308eac3e49a49906131c26
  static ssize_t sel_write_load(struct file *file, const char __user *buf,
  			      size_t count, loff_t *ppos)
  
-@@ -658,6 +691,12 @@ static ssize_t sel_write_load(struct file *file, const char __user *buf,
+@@ -658,6 +692,12 @@ static ssize_t sel_write_load(struct file *file, const char __user *buf,
  		goto out;
  	}
  
@@ -596,10 +644,16 @@ index 755325a94a86de8e8f27d19b9ddc283c74fc24b4..6910b3b915308eac3e49a49906131c26
  	length = count;
  	audit_log(audit_context(), GFP_KERNEL, AUDIT_MAC_POLICY_LOAD,
 diff --git a/security/selinux/ss/services.c b/security/selinux/ss/services.c
-index 5e7bd32dbbdab15aef7e82cd183be087cec0fa4f..c702f44413956ea550ed1a7e3e457a3492048030 100644
+index 5e7bd32dbbdab15aef7e82cd183be087cec0fa4f..9ace8a848d402c7cd605fd9f8a7742b3a9557fcd 100644
 --- a/security/selinux/ss/services.c
 +++ b/security/selinux/ss/services.c
-@@ -1390,6 +1390,34 @@ out_unlock:
+@@ -1,4 +1,5 @@
+ // SPDX-License-Identifier: GPL-2.0-only
++/* Modified for PJX110 on 2026-12-21. */
+ /*
+  * Implementation of the security services.
+  *
+@@ -1390,6 +1391,34 @@ out_unlock:
  
  }
  

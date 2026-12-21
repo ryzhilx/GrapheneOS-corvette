@@ -24,12 +24,12 @@ BASE = {
     "kernel/oneplus/sm8650-devicetrees": "ea1120066bf6e220cd3382713ac6956a8c5d6e84",
 }
 ONEPLUS = {
-    "device/oneplus/corvette": "8312ae8903bfb3cf595bcaf527758c658de84272",
-    "device/oneplus/sm8650-common": "8d204e354ad2d96d85146781928d6f7a4936a053",
-    "hardware/oplus": "590bc3c01a97dd5efce5e6dd43a945522d825d4a",
-    "kernel/oneplus/sm8650": "eb2113f8ff1a02fe07ed81ec1b29fe2c894583ef",
+    "device/oneplus/corvette": "e9a9645c36699960ed49636129733846d0df993a",
+    "device/oneplus/sm8650-common": "f20b1c07da0987c5e275bb469e2cdf220cffb8d6",
+    "hardware/oplus": "6eebcbcebce82d06a43dc0e3df6ceccfab95782b",
+    "kernel/oneplus/sm8650": "4d50a1881f57b7e680ba7ec6053f8b5d8e3f744b",
     "kernel/oneplus/sm8650-modules": BASE["kernel/oneplus/sm8650-modules"],
-    "kernel/oneplus/sm8650-devicetrees": "bec72a928f7a40717660f99a8a2b9e83637c162b",
+    "kernel/oneplus/sm8650-devicetrees": "69c1f03f0752bf9bbff99324627a1c4904ec089c",
 }
 BRANCHES = {
     "device/oneplus/corvette": "device-corvette",
@@ -67,6 +67,8 @@ def local_manifest():
 
 
 def without_legacy_comments(text):
+    text = re.sub(r"(?m)^(?:# |// |;; |<!-- |/\* )Modified for PJX110 on 2026-12-21\.(?: -->| \*/)?\n",
+                  "", text, count=1)
     return re.sub(
         r"(?m)^[ \t]*(?:# (?:Experimental local GrapheneOS|Local development kernel|"
         r"Pineapple hardware modules|Block vendor fingerprint HAL|PJX110: oplus-fwk)|"
@@ -110,7 +112,7 @@ def generate(root):
     for path, sha in ONEPLUS.items():
         ET.SubElement(local, "project", path=path, name=REPOSITORY,
                       remote="corvette-local", revision=sha, upstream="refs/heads/" + BRANCHES[path],
-                      **{"clone-depth": "3" if path == "device/oneplus/corvette" else "2"})
+                      **{"clone-depth": "4" if path == "device/oneplus/corvette" else "3"})
     default = ET.fromstring(subprocess.check_output(["curl.exe", "-fsSL", "--max-time", "40",
         f"https://raw.githubusercontent.com/LineageOS/android/{LINEAGE}/default.xml"]))
     selected = [item for item in default.findall("project") if item.get("path") in

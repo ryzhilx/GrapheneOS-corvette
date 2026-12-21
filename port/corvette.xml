@@ -10,12 +10,12 @@
   <project path="packages/resources/devicesettings" name="LineageOS/android_packages_resources_devicesettings" remote="corvette-github" revision="2ce5243cdf6c5d06f73404081631fa316488cc08" upstream="refs/heads/lineage-24.0" />
   <project path="device/lineage/sepolicy" name="LineageOS/android_device_lineage_sepolicy" remote="corvette-github" revision="d6071a6cf321eb14fbab96b9c2910ea5eccb5baa" upstream="refs/heads/lineage-24.0" />
   <project path="vendor/codeaurora/telephony" name="LineageOS/android_vendor_codeaurora_telephony" remote="corvette-github" revision="d7cc05840b4ff02790742a8e71196479a2bdf671" upstream="refs/heads/lineage-24.0" />
-  <project path="device/oneplus/corvette" name="GrapheneOS-corvette" remote="corvette-local" revision="8312ae8903bfb3cf595bcaf527758c658de84272" upstream="refs/heads/device-corvette" clone-depth="3" />
-  <project path="device/oneplus/sm8650-common" name="GrapheneOS-corvette" remote="corvette-local" revision="8d204e354ad2d96d85146781928d6f7a4936a053" upstream="refs/heads/device-sm8650-common" clone-depth="2" />
-  <project path="hardware/oplus" name="GrapheneOS-corvette" remote="corvette-local" revision="590bc3c01a97dd5efce5e6dd43a945522d825d4a" upstream="refs/heads/hardware-oplus" clone-depth="2" />
-  <project path="kernel/oneplus/sm8650" name="GrapheneOS-corvette" remote="corvette-local" revision="eb2113f8ff1a02fe07ed81ec1b29fe2c894583ef" upstream="refs/heads/kernel-sm8650" clone-depth="2" />
-  <project path="kernel/oneplus/sm8650-modules" name="GrapheneOS-corvette" remote="corvette-local" revision="7cd4310011904c1cd4be951c85646c2923efed00" upstream="refs/heads/kernel-sm8650-modules" clone-depth="2" />
-  <project path="kernel/oneplus/sm8650-devicetrees" name="GrapheneOS-corvette" remote="corvette-local" revision="bec72a928f7a40717660f99a8a2b9e83637c162b" upstream="refs/heads/kernel-sm8650-devicetrees" clone-depth="2" />
+  <project path="device/oneplus/corvette" name="GrapheneOS-corvette" remote="corvette-local" revision="e9a9645c36699960ed49636129733846d0df993a" upstream="refs/heads/device-corvette" clone-depth="4" />
+  <project path="device/oneplus/sm8650-common" name="GrapheneOS-corvette" remote="corvette-local" revision="f20b1c07da0987c5e275bb469e2cdf220cffb8d6" upstream="refs/heads/device-sm8650-common" clone-depth="3" />
+  <project path="hardware/oplus" name="GrapheneOS-corvette" remote="corvette-local" revision="6eebcbcebce82d06a43dc0e3df6ceccfab95782b" upstream="refs/heads/hardware-oplus" clone-depth="3" />
+  <project path="kernel/oneplus/sm8650" name="GrapheneOS-corvette" remote="corvette-local" revision="4d50a1881f57b7e680ba7ec6053f8b5d8e3f744b" upstream="refs/heads/kernel-sm8650" clone-depth="3" />
+  <project path="kernel/oneplus/sm8650-modules" name="GrapheneOS-corvette" remote="corvette-local" revision="7cd4310011904c1cd4be951c85646c2923efed00" upstream="refs/heads/kernel-sm8650-modules" clone-depth="3" />
+  <project path="kernel/oneplus/sm8650-devicetrees" name="GrapheneOS-corvette" remote="corvette-local" revision="69c1f03f0752bf9bbff99324627a1c4904ec089c" upstream="refs/heads/kernel-sm8650-devicetrees" clone-depth="3" />
   <project path="hardware/lineage/compat" name="LineageOS/android_hardware_lineage_compat" remote="corvette-github" revision="f94b92825fe40b51ad03cc000abea3405ed148f4" upstream="refs/heads/lineage-24.0" />
   <project path="hardware/lineage/interfaces" name="LineageOS/android_hardware_lineage_interfaces" remote="corvette-github" revision="17defbdde35213d2fe2cb64815b128b0b690b10f" upstream="refs/heads/lineage-24.0" />
   <project path="prebuilts/extract-tools" name="LineageOS/android_prebuilts_extract-tools" remote="corvette-github" revision="aaeb969a477321411279c03799f45ae9f94f770b" upstream="refs/heads/lineage-24.0" />

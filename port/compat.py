@@ -590,6 +590,8 @@ cc_library_shared {
     changes[top / vendor_policy / qva] = remove(source(vendor_policy, qva), pattern, 1)
     for path, data in assets.items():
         if path.exists() and path.read_text() != data:
+            if path.is_relative_to(target) and path.read_text() == without_legacy_comments(data):
+                continue
             raise ValueError("Unexpected local changes in " + str(path))
     interfaces = source(oplus, "interfaces/Android.bp")
     start = interfaces.index('name: "vendor.oplus.hardware.subsys_imsrtp"')
@@ -677,7 +679,7 @@ endif
         jar.parent.mkdir(exist_ok=True)
         jar.write_text(jar_data)
     for path, data in assets.items():
-        if not path.exists():
+        if not path.exists() or path.read_text() != data:
             path.parent.mkdir(parents=True, exist_ok=True)
             path.write_text(data)
     odm_rc = top / "vendor/oneplus/corvette/proprietary/odm/etc/init/hw/init.oplus.display.rc"

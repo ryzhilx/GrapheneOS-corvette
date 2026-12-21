@@ -22,7 +22,7 @@ def git(repo, *args):
 
 def verify_patch(kernel):
     data = PATCH.read_bytes().replace(b"\r\n", b"\n")
-    if hashlib.sha256(data).hexdigest() != "4129f91430b41c10eed90a545d0855a6fbd80a580e0ec2b23e14b600c9c4124c":
+    if hashlib.sha256(data).hexdigest() != "0f940a850307ecd19b76248e3f6f31f48beeba1ecaf01d5c07745efa37528ed4":
         raise ValueError("Unexpected kernel patch")
     subprocess.run(["git", "-c", "core.autocrlf=false", "apply", "--reverse", "--check", "-"],
                    input=data, cwd=kernel, check=True)
@@ -101,7 +101,7 @@ def build(top, dest):
     for repo in (KERNEL, KERNEL + "-modules", KERNEL + "-devicetrees"):
         target = dest / repo
         target.parent.mkdir(parents=True, exist_ok=True)
-        git(top / repo, "clone", "--no-checkout", "--depth=2", (top / repo).as_uri(), str(target))
+        git(top / repo, "clone", "--no-checkout", "--depth=3", (top / repo).as_uri(), str(target))
         git(target, "checkout", "--detach", ONEPLUS[repo])
     corvette_dts.patch(dest)
     kernel = dest / KERNEL
