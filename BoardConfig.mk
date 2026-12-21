@@ -1,3 +1,4 @@
+# Modified for PJX110 on 2026-12-21.
 #
 # Copyright (C) 2021-2025 The LineageOS Project
 #

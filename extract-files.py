@@ -1,4 +1,5 @@
 #!/usr/bin/env -S PYTHONPATH=../../../tools/extract-utils python3
+# Modified for PJX110 on 2026-12-21.
 #
 # SPDX-FileCopyrightText: 2024 The LineageOS Project
 # SPDX-License-Identifier: Apache-2.0
