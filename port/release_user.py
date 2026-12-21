@@ -1,0 +1,686 @@
+import argparse
+import concurrent.futures
+import hashlib
+import io
+import json
+import os
+from pathlib import Path
+import re
+import shutil
+import stat
+import struct
+import subprocess
+import sys
+import tempfile
+import zipfile
+
+from audio_trial import files as audio_files, dsp_files
+from check_boot import digest, ramdisk
+from check_plan import GROUPS, LOCATIONS, OTA
+import dlkm
+import oemcrypto
+import apex_apps
+
+WORK = Path(os.environ.get("CORVETTE_WORK", Path.home() / "corvette-work"))
+TOP = Path(os.environ.get("CORVETTE_TOP", Path.home() / "pjx110"))
+KEYS = Path(os.environ.get("CORVETTE_RELEASE_KEYS", Path.home() / "corvette-release-keys"))
+OUT_RELEASE = Path(os.environ.get("CORVETTE_OUT_RELEASE", WORK / "out-release"))
+DONOR_ARCHIVE = Path(os.environ.get("CORVETTE_DONOR_ARCHIVE", WORK / "donor/pjx110.tar"))
+TREE = TOP / ".repo/pjx110-release-user"
+INPUT_ZIP = TOP / ".repo/pjx110-release-user-input.zip"
+SIGNED_ZIP = TOP / ".repo/pjx110-release-user-signed.zip"
+SIGNED_TREE = TOP / ".repo/pjx110-release-user-signed"
+RELEASE_NAME_PREFIX = "GrapheneOS-corvette-PJX110-17-RELEASE-"
+CAMERA_APK = "0de607c73ec24e3c9fcf1f29efb713323f4c3236037ba3976ca06f2c30d8b0c7"
+SYSTEMUI_OLD = "0952062075133c814dd53b157d0c566cbe14a3e71203d56444a61b791fa93094"
+AVB_KEYS = {
+    "boot": "avb_boot.pem",
+    "dtbo": "avb_dtbo.pem",
+    "recovery": "avb_recovery.pem",
+    "vbmeta": "avb_vbmeta.pem",
+    "vbmeta_system": "avb_vbmeta_system.pem",
+    "vbmeta_vendor": "avb_vbmeta_vendor.pem",
+}
+SYSTEMUI_FILES = [
+    "SYSTEM_EXT/priv-app/SystemUI/SystemUI.apk",
+    "SYSTEM_EXT/priv-app/SystemUI/oat/arm64/SystemUI.odex",
+    "SYSTEM_EXT/priv-app/SystemUI/oat/arm64/SystemUI.vdex",
+]
+
+
+def avbtool(top):
+    return [sys.executable, str(top / "external/avb/avbtool.py")]
+
+
+def run_avb(top, *args):
+    subprocess.run(avbtool(top) + [str(a) for a in args], check=True)
+
+
+def read_props(text):
+    props = {}
+    for line in text.splitlines():
+        if line and not line.startswith("#") and "=" in line:
+            k, v = line.split("=", 1)
+            props[k.strip()] = v.strip()
+    return props
+
+
+def verify_chain_release(top, images, keys):
+    pubs = {}
+    with tempfile.TemporaryDirectory(dir=top / ".repo") as tmp:
+        for part, keyname in AVB_KEYS.items():
+            if part == "vbmeta":
+                continue
+            pub = Path(tmp) / (part + ".avbpubkey")
+            run_avb(top, "extract_public_key", "--key", keys / keyname, "--output", pub)
+            pubs[part] = pub
+        args = ["verify_image", "--image", images / "vbmeta.img",
+                "--key", keys / "avb_vbmeta.pem"]
+        for part, location in LOCATIONS.items():
+            args += ["--expected_chain_partition", f"{part}:{location}:{pubs[part]}"]
+        run_avb(top, *args)
+    expected = {
+        "vbmeta": sorted([*LOCATIONS, "init_boot", "vendor_boot"]),
+        "vbmeta_system": sorted(GROUPS["system"]),
+        "vbmeta_vendor": sorted(GROUPS["vendor"]),
+    }
+    for name in ("vbmeta", "vbmeta_system", "vbmeta_vendor"):
+        info = subprocess.check_output(
+            avbtool(top) + ["info_image", "--image", str(images / (name + ".img"))],
+            text=True)
+        parts = re.findall(r"^\s*Partition Name:\s+(\S+)$", info, re.M)
+        if (sorted(parts) != expected[name]
+                or not re.search(r"^Algorithm:\s+SHA256_RSA4096$", info, re.M)
+                or re.findall(r"^\s*Flags:\s+(\d+)$", info, re.M)[:1] != ["0"]):
+            raise ValueError("AVB descriptors: " + name)
+    for part in ("boot", "dtbo", "recovery", "vbmeta_system", "vbmeta_vendor"):
+        run_avb(top, "verify_image", "--image", images / (part + ".img"),
+                "--key", keys / AVB_KEYS[part])
+
+
+def check_otacerts(archive, name, expected):
+    entries = archive.namelist()
+    return (len(entries) == 1 and Path(entries[0]).name == name
+            and archive.read(entries[0]) == expected)
+
+
+def verify_recovery_release(top, images, avb_key, cert_name, cert_bytes):
+    image = images / "recovery.img"
+    with image.open("rb") as stream:
+        magic, kernel, size, version = struct.unpack("<8sII24xI", stream.read(44))
+    if (magic, kernel, version, image.stat().st_size) != (b"ANDROID!", 0, 4, 104857600) or not size:
+        raise ValueError("Recovery header/partition size")
+    info = subprocess.check_output(
+        avbtool(top) + ["info_image", "--image", str(image)], text=True)
+    for field, value in (("Partition Name", "recovery"), ("Algorithm", "SHA256_RSA4096"),
+                         ("Rollback Index", "1796428800"), ("Flags", "0")):
+        if not re.search(rf"^[ \t]*{field}:\s+{value}$", info, re.M):
+            raise ValueError("Recovery AVB: " + field)
+    run_avb(top, "verify_image", "--image", image, "--key", avb_key)
+    with tempfile.TemporaryDirectory(dir=top / ".repo") as tmp:
+        subprocess.run([sys.executable, str(top / "system/tools/mkbootimg/unpack_bootimg.py"),
+                        "--boot_img", str(image), "--out", tmp],
+                       stdout=subprocess.DEVNULL, check=True)
+        files = ramdisk(Path(tmp) / "ramdisk")
+    if not stat.S_ISLNK(files["init"][0]) or files["init"][1] != b"/system/bin/init":
+        raise ValueError("Recovery init link")
+    for binary in ("init", "recovery", "adbd", "update_engine_sideload",
+                   "hw/android.hardware.boot-service.qti.recovery",
+                   "hw/android.hardware.health-service.qti_recovery",
+                   "hw/android.hardware.fastboot-service.example_recovery"):
+        mode, data = files["system/bin/" + binary]
+        if (not stat.S_ISREG(mode) or not mode & 0o111
+                or data[:6] != b"\x7fELF\x02\x01" or data[18:20] != b"\xb7\0"):
+            raise ValueError("Recovery binary: " + binary)
+    if files["system/etc/recovery.fstab"][1] != (
+            top / "device/oneplus/sm8650-common/init/fstab.qcom").read_bytes():
+        raise ValueError("Recovery fstab")
+    with zipfile.ZipFile(io.BytesIO(files["system/etc/security/otacerts.zip"][1])) as certs:
+        if not check_otacerts(certs, cert_name, cert_bytes):
+            raise ValueError("Recovery OTA signer")
+    missing = {}
+    for path, (_, data) in files.items():
+        if path.startswith("system/etc/init/") and path.endswith(".rc"):
+            for name, exe in re.findall(rb"^service\s+(\S+)\s+(/system/bin/\S+)", data, re.M):
+                if exe.decode().lstrip("/") not in files:
+                    missing[name.decode()] = exe.decode()
+    if missing:
+        raise ValueError("Recovery missing services: " + repr(missing))
+    return {"sha256": digest(image), "entries": len(files)}
+
+
+def extract_partition_file(tools, image, rel, fs_type="erofs"):
+    with tempfile.TemporaryDirectory(dir=image.parents[1]) as tmp:
+        tmp = Path(tmp)
+        if fs_type == "erofs":
+            subprocess.run([tools / "fsck.erofs", "--extract=" + str(tmp),
+                            "--no-preserve", str(image)], check=True,
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return (tmp / rel).read_bytes()
+        raw = tmp / "raw.img"
+        with image.open("rb") as f:
+            sparse = f.read(4) == b"\x3a\xff\x26\xed"
+        if sparse:
+            subprocess.run([tools / "simg2img", str(image), str(raw)], check=True)
+        else:
+            raw = image
+        out = tmp / "file.bin"
+        subprocess.run([tools / "debugfs", "-R", f"dump /{rel} {out}", str(raw)],
+                       check=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        return out.read_bytes()
+
+
+def same_apk_payload(a, b):
+    with zipfile.ZipFile(a) as za, zipfile.ZipFile(b) as zb:
+        def entries(z):
+            return {n: hashlib.sha256(z.read(n)).hexdigest() for n in z.namelist()
+                    if not n.startswith("META-INF/")}
+        if entries(za) != entries(zb):
+            return False
+    return True
+
+
+def verify_port_payloads(top, tree, tools, signed=False):
+    for rel, h in audio_files.items():
+        if digest(tree / "VENDOR" / ("lib64/" + rel)) != h:
+            raise ValueError("Vendor audio mismatch: " + rel)
+    for rel, h in dsp_files.items():
+        if digest(tree / "ODM/lib/rfsa/adsp" / rel) != h:
+            raise ValueError("ODM DSP mismatch: " + rel)
+    health = "VENDOR/bin/hw/android.hardware.health-service.qti"
+    health_hash = digest(tree / health)
+    if not (tree / "VENDOR/bin/hw/android.hardware.health-service.qti").is_file():
+        raise ValueError("Missing health service")
+    if digest(tree / "ODM/lib64/liboemcrypto.so") != oemcrypto.LIBRARY:
+        raise ValueError("OEMCrypto mismatch")
+    root = top / "out/target/product/corvette/system_ext"
+    for rel in SYSTEMUI_FILES:
+        build_rel = rel.removeprefix("SYSTEM_EXT/")
+        if rel.endswith(".apk"):
+            if signed:
+                if not same_apk_payload(tree / rel, root / build_rel):
+                    raise ValueError("SystemUI APK payload differs from user build")
+            elif digest(tree / rel) != digest(root / build_rel):
+                raise ValueError("SystemUI does not match user build: " + rel)
+        elif digest(tree / rel) != digest(root / build_rel):
+            raise ValueError("SystemUI does not match user build: " + rel)
+    imgs = tree / "IMAGES"
+    with tempfile.TemporaryDirectory(dir=tree.parent) as tmp:
+        subprocess.run([tools / "fsck.erofs", "--extract=" + tmp, "--no-preserve",
+                        str(imgs / "vendor.img")], check=True,
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        for rel, h in audio_files.items():
+            if digest(Path(tmp) / "lib64" / rel) != h:
+                raise ValueError("vendor.img audio mismatch: " + rel)
+        for rel, h in dsp_files.items():
+            if digest(Path(tmp) / "lib/rfsa/adsp" / rel) != h:
+                raise ValueError("vendor.img DSP mismatch: " + rel)
+        if digest(Path(tmp) / "bin/hw/android.hardware.health-service.qti") != health_hash:
+            raise ValueError("vendor.img health mismatch")
+    for rel in SYSTEMUI_FILES:
+        build_rel = rel.removeprefix("SYSTEM_EXT/")
+        data = extract_partition_file(tools, imgs / "system_ext.img", build_rel, "ext4")
+        if rel.endswith(".apk"):
+            if not same_apk_payload(io.BytesIO(data), root / build_rel):
+                raise ValueError("system_ext.img SystemUI APK payload mismatch: " + rel)
+        elif hashlib.sha256(data).hexdigest() != digest(root / build_rel):
+            raise ValueError("system_ext.img SystemUI mismatch: " + rel)
+    return health_hash
+
+
+def verify_kernel(tree):
+    version = (tree / "META/kernel_version.txt").read_text().strip()
+    config = set((tree / "META/kernel_configs.txt").read_text().splitlines())
+    required = {"CONFIG_ARM64_4K_PAGES=y", "CONFIG_ARM64_VA_BITS=48",
+                "CONFIG_PGTABLE_LEVELS=4", "CONFIG_MODULE_SIG_SHA256=y",
+                'CONFIG_LOCALVERSION="-corvette-va48"'}
+    if "-corvette-va48" not in version or not required <= config:
+        raise ValueError("Expected VA48 kernel in target-files: " + version)
+    if b"grapheneos_flags\0" not in (tree / "BOOT/kernel").read_bytes():
+        raise ValueError("Kernel is missing grapheneos_flags")
+    return version
+
+
+def prepare(top, keys, archive):
+    root = top / "out/target/product/corvette"
+    original = root / "obj/PACKAGING/target_files_intermediates/pjx110-target_files"
+    tools = top / "out/host/linux-x86/bin"
+    if TREE.exists():
+        raise FileExistsError(TREE)
+    if not original.is_dir():
+        raise ValueError("Run the full user otapackage first")
+    verify_kernel(original)
+    props = read_props((original / "SYSTEM/build.prop").read_text())
+    if (props.get("ro.build.type") != "user" or props.get("ro.build.tags") != "test-keys"
+            or ":user/test-keys" not in props.get("ro.system.build.fingerprint", "")):
+        raise ValueError("Unexpected user build properties: " + repr(
+            (props.get("ro.build.type"), props.get("ro.build.tags"), props.get("ro.system.build.fingerprint"))))
+    for rel in SYSTEMUI_FILES:
+        if not (original / rel).is_file() or digest(original / rel) != digest(root / "system_ext" / rel.removeprefix("SYSTEM_EXT/")):
+            raise ValueError("User target-files do not contain current SystemUI: " + rel)
+    cam = original / "PRODUCT/app/Camera/Camera.apk"
+    if not cam.is_file() or digest(cam) != CAMERA_APK:
+        raise ValueError("Camera APK is not the release-key build")
+    init_rc = (original / "ODM/etc/init/init.oplus.rc").read_text(errors="replace")
+    odm_rc = (original / "ODM/etc/init/hw/init.oplus.display.rc").read_text(errors="replace")
+    if init_rc.count("chmod 0000 /sys/kernel/oplus_display/hbm") < 2 or \
+            "chmod 0666 /sys/kernel/oplus_display/hbm" in init_rc or \
+            "chmod 0666 /sys/kernel/oplus_display/hbm" in odm_rc or \
+            "chmod 0000 /sys/kernel/oplus_display/hbm" not in odm_rc:
+        raise ValueError("HBM init policy missing")
+    rro = original / "VENDOR/overlay/Settings__pjx110__auto_generated_rro_vendor.apk"
+    resources = subprocess.check_output([str(tools / "aapt2"), "dump", "resources", str(rro)], text=True)
+    for name, value in (("config_chargingSlowlyThreshold", "5000000"),
+                        ("config_chargingFastThreshold", "7500000")):
+        if not re.search(r"integer/" + name + r"\s*\n\s*\(\)\s+" + value, resources):
+            raise ValueError("Charging threshold RRO: " + name)
+    verify_chain_release(top, original / "IMAGES", keys)
+    verify_recovery_release(top, original / "IMAGES", keys / "avb_recovery.pem",
+                            "testkey.x509.pem",
+                            (top / "build/make/target/product/security/testkey.x509.pem").read_bytes())
+
+    shutil.copytree(original, TREE, symlinks=True)
+    images = TREE / "IMAGES"
+    donor = top / "vendor/oneplus/sm8650-common/proprietary/vendor/lib64"
+    paths = {"lib64/" + n: (donor / n, h) for n, h in audio_files.items()}
+    paths.update({"lib/rfsa/adsp/" + n: (original / "ODM/lib/rfsa/adsp" / n, h)
+                  for n, h in dsp_files.items()})
+    health = "bin/hw/android.hardware.health-service.qti"
+    paths[health] = (original / "VENDOR" / health, digest(original / "VENDOR" / health))
+    for src, h in paths.values():
+        if digest(src) != h:
+            raise ValueError("Source payload mismatch: " + str(src))
+    config = TREE / "META/vendor_filesystem_config.txt"
+    lines = config.read_text().splitlines()
+    for rel, (src, _) in paths.items():
+        dst = TREE / "VENDOR" / rel
+        if rel.startswith("lib/rfsa/"):
+            if dst.exists() or any(l.startswith("vendor/" + rel + " ") for l in lines):
+                raise ValueError("Unexpected DSP target: " + rel)
+            lines.append(f"vendor/{rel} 0 0 644 capabilities=0x0")
+        elif not dst.is_file() or dst.is_symlink():
+            raise ValueError("Missing vendor target: " + rel)
+        shutil.copyfile(src, dst)
+    config.write_text("\n".join(sorted(lines)) + "\n")
+    oemcrypto.install(top, TREE, archive)
+    dlkm.install(top, TREE)
+    for n in ("odm.img", "system_dlkm.img", "vendor.img", "vbmeta_vendor.img",
+              "vbmeta_system.img", "vbmeta.img"):
+        p = images / n
+        if p.exists():
+            p.unlink()
+    subprocess.run([str(tools / "add_img_to_target_files"), "-a", str(TREE)], check=True)
+    verify_chain_release(top, images, keys)
+    oemcrypto.verify(tools, TREE)
+    dlkm.verify(top, tools, TREE)
+    verify_port_payloads(top, TREE, tools)
+    verify_recovery_release(top, images, keys / "avb_recovery.pem", "testkey.x509.pem",
+                            (top / "build/make/target/product/security/testkey.x509.pem").read_bytes())
+    allowed = {"odm", "system_dlkm", "vendor", "vbmeta_system", "vbmeta_vendor", "vbmeta"}
+    changed = []
+    for name in OTA:
+        if digest(original / f"IMAGES/{name}.img") != digest(images / f"{name}.img"):
+            changed.append(name)
+            if name not in allowed:
+                raise ValueError("Unexpected changed image: " + name)
+    if not {"odm", "system_dlkm", "vendor", "vbmeta_system"} <= set(changed):
+        raise ValueError("Expected port/header images not rebuilt: " + repr(changed))
+    print("Prepared user target-files:", TREE, "changed images:", changed, flush=True)
+
+
+def zip_tree(src, out_zip):
+    if out_zip.exists():
+        out_zip.unlink()
+
+    def add(zf, path, rel):
+        for entry in sorted(os.scandir(path), key=lambda e: e.name):
+            r = rel + entry.name
+            st = entry.stat(follow_symlinks=False)
+            if entry.is_symlink():
+                zi = zipfile.ZipInfo(r)
+                zi.create_system = 3
+                zi.external_attr = (stat.S_IFLNK | 0o777) << 16
+                zf.writestr(zi, os.readlink(entry.path).encode(), compress_type=zipfile.ZIP_STORED)
+            elif entry.is_dir(follow_symlinks=False):
+                if r == "IMAGES":
+                    continue
+                zi = zipfile.ZipInfo(r)
+                zi.create_system = 3
+                zi.external_attr = ((stat.S_IFDIR | 0o755) << 16) | 0x10
+                zf.writestr(zi, b"", compress_type=zipfile.ZIP_STORED)
+                add(zf, Path(entry.path), r + "/")
+            elif entry.is_file(follow_symlinks=False):
+                zf.write(entry.path, r, compress_type=zipfile.ZIP_DEFLATED, compresslevel=1)
+
+    with zipfile.ZipFile(out_zip, "w", allowZip64=True) as zf:
+        add(zf, src, "")
+
+
+def extract_zip(src_zip, dest):
+    if dest.exists():
+        shutil.rmtree(dest)
+    dest.mkdir(parents=True)
+    with zipfile.ZipFile(src_zip) as zf:
+        for info in zf.infolist():
+            name = info.filename
+            if name.endswith("/"):
+                (dest / name).mkdir(parents=True, exist_ok=True)
+                continue
+            target = dest / name
+            if dest.resolve() not in target.resolve().parents and target.resolve() != dest.resolve():
+                raise ValueError("Unsafe zip path: " + name)
+            target.parent.mkdir(parents=True, exist_ok=True)
+            mode = (info.external_attr >> 16) & 0o170777
+            if stat.S_ISDIR(mode):
+                target.mkdir(parents=True, exist_ok=True)
+                os.chmod(target, stat.S_IMODE(mode) or 0o755)
+                continue
+            if stat.S_ISLNK(mode):
+                os.symlink(zf.read(info).decode(), target)
+            else:
+                with zf.open(info) as src, target.open("wb") as dst:
+                    shutil.copyfileobj(src, dst, 4 * 1024 * 1024)
+                os.chmod(target, stat.S_IMODE(mode) or 0o644)
+
+
+def sign(top, keys, reuse=False):
+    tools = top / "out/host/linux-x86/bin"
+    if not TREE.is_dir():
+        raise ValueError("Run prepare first")
+    apex_names = []
+    for line in (TREE / "META/apexkeys.txt").read_text().splitlines():
+        m = re.search(r'name="([^"]+\.apex)"', line)
+        if m:
+            apex_names.append(m.group(1))
+    if len(apex_names) != 42:
+        raise ValueError("Expected 42 APEXes, got " + str(len(apex_names)))
+    if not reuse:
+        zip_tree(TREE, INPUT_ZIP)
+    print("Input target-files zip:", INPUT_ZIP.stat().st_size, "bytes", flush=True)
+    args = [str(tools / "sign_target_files_apks"), "--path", str(tools.parent),
+            "-d", str(keys), "-o",
+            "-k", f"build/make/target/product/security/cts_uicc_2021={keys / 'cts_uicc_2021'}",
+             "--threads", "16"]
+    for old, new in apex_apps.mappings(keys, apex_apps.inventory(TREE, tools)).items():
+        if not Path(str(new) + ".pk8").is_file():
+            raise ValueError("Missing APK key: " + str(new))
+        args += ["-k", f"{old}={new}"]
+    for apex in apex_names:
+        safe = apex.removesuffix(".apex").replace(".", "_")
+        pkey = keys / "apex" / (safe + "_payload.pem")
+        ckey = keys / "apex" / (safe + "_container")
+        if not pkey.is_file() or not (keys / "apex" / (safe + "_container.pk8")).is_file() \
+                or not (keys / "apex" / (safe + "_container.x509.pem")).is_file():
+            raise ValueError("Missing APEX key for " + apex)
+        args += ["--extra_apks", f"{apex}={ckey}",
+                 "--extra_apex_payload_key", f"{apex}={pkey}"]
+    args += [str(INPUT_ZIP), str(SIGNED_ZIP)]
+    env = os.environ.copy()
+    env["PATH"] = f"{tools}:{top / 'prebuilts/jdk/jdk21/linux-x86/bin'}:" + env.get("PATH", "")
+    env["PYTHONPATH"] = f"{top / 'build/make/tools/releasetools'}:{top / 'external/avb'}:" + env.get("PYTHONPATH", "")
+    log = top / ".repo/pjx110-release-sign.log"
+    print("Signing target-files (APKs + 42 APEX + AVB images)...", flush=True)
+    with log.open("w") as stream:
+        r = subprocess.run(args, cwd=top, env=env, stdout=stream, stderr=subprocess.STDOUT)
+    tail = log.read_text(errors="replace")[-2600:]
+    print(tail, flush=True)
+    if r.returncode:
+        raise RuntimeError(f"Signing failed ({r.returncode}), see {log}")
+    if not SIGNED_ZIP.is_file():
+        raise ValueError("Signed target-files zip missing")
+    print("Signed target-files zip:", SIGNED_ZIP.stat().st_size, "bytes", flush=True)
+
+
+def verify_signed(top, keys, full=True):
+    tools = top / "out/host/linux-x86/bin"
+    if not SIGNED_ZIP.is_file():
+        raise ValueError("Run sign first")
+    if not SIGNED_TREE.is_dir():
+        extract_zip(SIGNED_ZIP, SIGNED_TREE)
+    kernel_version = verify_kernel(SIGNED_TREE)
+    props = read_props((SIGNED_TREE / "SYSTEM/build.prop").read_text())
+    fp = props.get("ro.system.build.fingerprint", "")
+    if (props.get("ro.build.type") != "user" or props.get("ro.build.tags") != "release-keys"
+            or ":user/release-keys" not in fp or props.get("ro.debuggable") != "0"
+            or props.get("ro.secure") != "1"):
+        raise ValueError("Unexpected signed props: " + repr(
+            (props.get("ro.build.type"), props.get("ro.build.tags"), fp,
+             props.get("ro.debuggable"), props.get("ro.secure"))))
+    misc = read_props((SIGNED_TREE / "META/misc_info.txt").read_text())
+    default_cert = misc.get("default_system_dev_certificate", "")
+    if not default_cert.endswith("/releasekey") or "testkey" in default_cert:
+        raise ValueError("Unexpected default cert: " + default_cert)
+    for k, v in misc.items():
+        if k.startswith("avb_") and k.endswith("_key_path"):
+            if "testkey" in v or not v.endswith(".pem"):
+                raise ValueError("Test AVB key in misc_info: " + k + "=" + v)
+    apkcerts = (TREE / "META/apkcerts.txt").read_text().splitlines()
+    verify_chain_release(top, SIGNED_TREE / "IMAGES", keys)
+    verify_recovery_release(top, SIGNED_TREE / "IMAGES", keys / "avb_recovery.pem",
+                            "releasekey.x509.pem", (keys / "releasekey.x509.pem").read_bytes())
+    health_hash = verify_port_payloads(top, SIGNED_TREE, tools, signed=True)
+    oemcrypto.verify(tools, SIGNED_TREE)
+    dlkm.verify(top, tools, SIGNED_TREE)
+    for rel in ("SYSTEM/etc/security/otacerts.zip", "RECOVERY/RAMDISK/system/etc/security/otacerts.zip"):
+        p = SIGNED_TREE / rel
+        with zipfile.ZipFile(p) as z:
+            if not check_otacerts(z, "releasekey.x509.pem", (keys / "releasekey.x509.pem").read_bytes()):
+                raise ValueError("Bad OTA certs: " + rel)
+    if digest(SIGNED_TREE / "PRODUCT/app/Camera/Camera.apk") != CAMERA_APK:
+        raise ValueError("Camera changed during signing")
+    if not full:
+        print("Signed target-files structural checks passed; fingerprint:", fp, flush=True)
+        return {"fingerprint": fp, "health_sha256": health_hash}
+    key_digests = {}
+    for p in [*keys.glob("*.x509.pem"), *(keys / "apex-apps").glob("*.x509.pem")]:
+        out = subprocess.check_output(["openssl", "x509", "-in", str(p), "-noout",
+                                       "-fingerprint", "-sha256"], text=True)
+        key_digests[str(p)] = out.strip().split("=", 1)[1].replace(":", "").lower()
+    apk_expect = {}
+    for line in apkcerts:
+        m = re.search(r'name="([^"]+)" certificate="([^"]+)"', line)
+        if not m:
+            continue
+        name, cert = m.group(1), m.group(2)
+        if cert.startswith("build/make/target/product/security/"):
+            cert = str(keys / Path(cert).name.replace("testkey.", "releasekey."))
+        apk_expect[name] = cert
+    sources = {p.relative_to(TREE) for p in TREE.rglob("*.apk") if p.is_file()}
+    apks = [p for p in SIGNED_TREE.rglob("*.apk") if not p.is_symlink() and p.is_file()]
+    if not sources or sources != {p.relative_to(SIGNED_TREE) for p in apks}:
+        raise ValueError("APK inventory changed")
+    apksigner = os.environ.get("APKSIGNER") or shutil.which("apksigner") or str(
+        Path(os.environ.get("ANDROID_SDK_ROOT", Path.home() / "android-sdk"))
+        / "build-tools/37.0.0/apksigner")
+    def check_signature(p, expected):
+        out = subprocess.check_output([apksigner, "verify", "--print-certs", str(p)],
+                                      text=True, stderr=subprocess.STDOUT)
+        fingerprints = re.findall(
+            r"^.*?Signer(?: #\d+)?:?(?: \(minSdkVersion=\d+, maxSdkVersion=\d+\))?"
+            r" certificate SHA-256 digest: ([0-9a-f]{64})$", out, re.M | re.I)
+        if {s.lower() for s in fingerprints} != {expected}:
+            raise ValueError("APK signature mismatch: " + str(p.relative_to(SIGNED_TREE)))
+    def check_apk(p):
+        cert = apk_expect[p.name]
+        if cert == "PRESIGNED":
+            if digest(p) != digest(TREE / p.relative_to(SIGNED_TREE)):
+                raise ValueError("Presigned APK changed: " + p.name)
+            return
+        check_signature(p, key_digests[cert])
+    with concurrent.futures.ThreadPoolExecutor(16) as pool:
+        list(pool.map(check_apk, apks))
+    camera_cert = subprocess.check_output([
+        "keytool", "-exportcert", "-keystore", str(keys / "camera-release.p12"),
+        "-storetype", "PKCS12", "-alias", "corvette-camera",
+        "-storepass:file", str(keys / "camera-release.pass")])
+    check_signature(SIGNED_TREE / "PRODUCT/app/Camera/Camera.apk", hashlib.sha256(camera_cert).hexdigest())
+    expected_apex = {}
+    for line in (SIGNED_TREE / "META/apexkeys.txt").read_text().splitlines():
+        m = re.search(r'name="([^"]+\.apex)"', line)
+        if m:
+            expected_apex[m.group(1)] = True
+    apex_files = [p for p in SIGNED_TREE.rglob("*") if p.is_file()
+                  and (p.name.endswith(".apex") or p.name.endswith(".capex"))]
+    seen = set()
+    embedded = apex_apps.inventory(TREE, tools)
+    for p in apex_files:
+        name = p.name.removesuffix(".capex") + (".apex" if p.name.endswith(".capex") else "")
+        if name not in expected_apex or name in seen or p.suffix != ".apex":
+            raise ValueError("Unexpected APEX: " + str(p))
+        seen.add(name)
+        safe = name.removesuffix(".apex").replace(".", "_")
+        pub = (keys / "apex" / (safe + "_payload.avbpubkey")).read_bytes()
+        with zipfile.ZipFile(p) as z:
+            if z.read("apex_pubkey") != pub:
+                raise ValueError("APEX payload pubkey mismatch: " + name)
+            with tempfile.TemporaryDirectory(dir=top / ".repo") as tmp:
+                tmp = Path(tmp)
+                exp_c = subprocess.check_output(
+                    ["openssl", "x509", "-in", str(keys / "apex" / (safe + "_container.x509.pem")),
+                     "-noout", "-fingerprint", "-sha256"], text=True).strip().split("=", 1)[1].replace(":", "").lower()
+                check_signature(p, exp_c)
+                payload = tmp / "apex_payload.img"
+                payload.write_bytes(z.read("apex_payload.img"))
+                run_avb(top, "verify_image", "--image", payload,
+                        "--key", keys / "apex" / (safe + "_payload.pem"))
+                apps = apex_apps.extract(tools, p, tmp / "apps")
+                if sorted(a.name for a in apps) != sorted(embedded[name]):
+                    raise ValueError("Embedded APK list changed: " + name)
+                for app in apps:
+                    prefix = apex_apps.key_for(keys, embedded[name][app.name])
+                    check_signature(app, key_digests[str(prefix) + ".x509.pem"])
+        print("APEX OK:", name, flush=True)
+    if len(seen) != 42:
+        raise ValueError(f"Expected 42 signed APEX, saw {len(seen)}")
+    print("Verified signed target-files:", fp, flush=True)
+    return {"fingerprint": fp, "kernel_release": kernel_version, "apks": len(apks),
+            "apex": len(seen), "health_sha256": health_hash}
+
+
+def package(top, keys, dest, *, tree=None, suffix=""):
+    tools = top / "out/host/linux-x86/bin"
+    tree = tree or SIGNED_TREE
+    if not tree.is_dir():
+        raise ValueError("Run sign/verify first")
+    dest.mkdir(parents=True, exist_ok=True)
+    base = top / (".repo/pjx110-release-user-ota" + suffix)
+    ota, meta, log = (base.with_suffix(ext) for ext in (".zip", ".metadata", ".log"))
+    host = top / "out/host/linux-x86"
+    env = os.environ.copy()
+    env["PATH"] = f"{host / 'bin'}:{top / 'prebuilts/jdk/jdk21/linux-x86/bin'}:" + env.get("PATH", "")
+    env["PYTHONPATH"] = f"{top / 'build/make/tools/releasetools'}:{top / 'external/avb'}:" + env.get("PYTHONPATH", "")
+    if ota.exists():
+        ota.unlink()
+    if meta.exists():
+        meta.unlink()
+    cmd = [str(host / "bin/ota_from_target_files"), "--verbose",
+           "--path", str(host), "-k", str(keys / "releasekey"),
+           "--output_metadata_path", str(meta), str(tree), str(ota)]
+    with log.open("w") as stream:
+        r = subprocess.run(cmd, cwd=top, env=env, stdout=stream, stderr=subprocess.STDOUT)
+    print(log.read_text(errors="replace")[-2600:], flush=True)
+    r.check_returncode()
+    report = verify_ota(top, keys, dest, ota, meta, tree)
+    report["kernel_release"] = (tree / "META/kernel_version.txt").read_text().strip()
+    target = dest / (RELEASE_NAME_PREFIX + (suffix.strip("-").upper() + "-" if suffix else "") + report["sha256"][:8] + ".zip")
+    if not target.exists():
+        shutil.copyfile(ota, target)
+    if digest(target) != report["sha256"]:
+        raise ValueError("Release copy digest mismatch")
+    report["file"] = str(target)
+    (dest / f"android-ota-release{suffix}.json").write_text(json.dumps(report, indent=2) + "\n")
+    print("Release OTA:", target, report["sha256"], flush=True)
+
+
+def verify_ota(top, keys, dest, package_path, metadata_path, tree=SIGNED_TREE):
+    tools = top / "out/host/linux-x86/bin"
+    cert = keys / "releasekey.x509.pem"
+    images = tree / "IMAGES"
+    verify_chain_release(top, images, keys)
+    verify_recovery_release(top, images, keys / "avb_recovery.pem", "releasekey.x509.pem",
+                            cert.read_bytes())
+    subprocess.run([str(tools / "check_ota_package_signature"), str(cert),
+                    str(package_path)], check=True)
+    with zipfile.ZipFile(package_path) as z:
+        if len(set(z.namelist())) != len(z.namelist()) or \
+                z.read("META-INF/com/android/otacert") != cert.read_bytes():
+            raise ValueError("OTA entries or signing cert mismatch")
+        meta = dict(x.split("=", 1) for x in z.read("META-INF/com/android/metadata").decode().splitlines())
+        pb = meta.get("post-build", "")
+        if (meta.get("ota-type") != "AB" or meta.get("pre-device") != "corvette"
+                or ":user/release-keys" not in pb
+                or {"ota-wipe", "ota-downgrade", "pre-build", "pre-build-incremental"} & meta.keys()):
+            raise ValueError("Release OTA metadata: " + repr(meta))
+        props = dict(x.split("=", 1) for x in z.read("payload_properties.txt").decode().splitlines())
+        with z.open("payload.bin") as stream:
+            import base64
+            header = stream.read(24)
+            magic, version, length, siglen = struct.unpack(">4sQQI", header)
+            if (magic, version, length + 24) != (b"CrAU", 2, int(props["METADATA_SIZE"])) or not siglen:
+                raise ValueError("Payload header")
+            data = stream.read(length)
+            h = hashlib.sha256(header + data)
+            if h.digest() != base64.b64decode(props["METADATA_HASH"]):
+                raise ValueError("Payload metadata hash")
+            while buf := stream.read(4 << 20):
+                h.update(buf)
+            if h.digest() != base64.b64decode(props["FILE_HASH"]) or stream.tell() != int(props["FILE_SIZE"]):
+                raise ValueError("Payload integrity")
+    from check_ota import fields
+    partitions = list(fields(data, 13))
+    if sorted(next(fields(p, 1)).decode() for p in partitions) != OTA:
+        raise ValueError("Release OTA partition list")
+    raw_hashes = {}
+    with tempfile.TemporaryDirectory(dir=top / ".repo") as tmp:
+        for p in partitions:
+            name = next(fields(p, 1)).decode()
+            if list(fields(p, 6)):
+                raise ValueError("Incremental partition: " + name)
+            if name == "odm" and (next(fields(p, 2), 0) != 1 or next(fields(p, 9), 0)
+                                  or next(fields(p, 3)) != b"bin/xbl_config_arb_check"):
+                raise ValueError("ODM postinstall")
+            info = next(fields(p, 7))
+            image = images / (name + ".img")
+            with image.open("rb") as f:
+                sparse = f.read(4) == b"\x3a\xff\x26\xed"
+            raw = Path(tmp) / image.name if sparse else image
+            if sparse:
+                subprocess.run([str(tools / "simg2img"), str(image), str(raw)], check=True)
+            h = digest(raw)
+            raw_hashes[name] = h
+            if raw.stat().st_size != next(fields(info, 1)) or h != next(fields(info, 2)).hex():
+                raise ValueError("Payload image mismatch: " + name)
+            if sparse:
+                raw.unlink()
+    with zipfile.ZipFile(package_path) as z:
+        certs = z.read("META-INF/com/android/otacert")
+    return {"sha256": digest(package_path), "bytes": package_path.stat().st_size,
+            "metadata": meta, "raw_sha256": raw_hashes, "release_key": True,
+            "package_cert_sha256": hashlib.sha256(certs).hexdigest()}
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("stage", choices=["prepare", "sign", "verify", "package", "prepare-verify"])
+    ap.add_argument("--top", default=str(TOP))
+    ap.add_argument("--keys", default=str(KEYS))
+    ap.add_argument("--out", default=str(OUT_RELEASE))
+    ap.add_argument("--reuse-input", action="store_true")
+    ap.add_argument("--donor-archive", default=str(DONOR_ARCHIVE))
+    a = ap.parse_args()
+    top, keys, out = Path(a.top), Path(a.keys), Path(a.out)
+    if a.stage == "prepare":
+        prepare(top, keys, Path(a.donor_archive).resolve())
+    elif a.stage == "sign":
+        sign(top, keys, a.reuse_input)
+    elif a.stage == "verify":
+        print(json.dumps(verify_signed(top, keys), indent=2))
+    elif a.stage == "prepare-verify":
+        verify_signed(top, keys, full=False)
+    elif a.stage == "package":
+        verify_kernel(SIGNED_TREE)
+        package(top, keys, out, suffix="-va48")
+
+
+if __name__ == "__main__":
+    main()

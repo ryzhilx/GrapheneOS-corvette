@@ -1,0 +1,57 @@
+<?xml version='1.0' encoding='utf-8'?>
+<manifest>
+  <remote name="corvette-github" fetch="https://github.com/" />
+  <remote name="corvette-local" fetch="file:///corvette-forks/" />
+  <project path="hardware/nxp/nfc" name="LineageOS/android_hardware_nxp_nfc" remote="corvette-github" revision="0b8bf91ca3a41a207ccb7429a553dac771433ca2" upstream="refs/heads/lineage-24.0" />
+  <project path="hardware/nxp/secure_element" name="LineageOS/android_hardware_nxp_secure_element" remote="corvette-github" revision="4b5f88a55ec8413ef08f7eae94a368630c71a0a9" upstream="refs/heads/lineage-24.0" />
+  <project path="vendor/qcom/opensource/audio-hal/st-hal-ar-legacy" name="LineageOS/android_vendor_qcom_opensource_audio-hal_st-hal-ar" remote="corvette-github" revision="219a0a322c2dd330531a13ed55c507e9bc442fef" upstream="refs/heads/lineage-24.0-legacy" />
+  <project path="external/ant-wireless/hidl" name="LineageOS/android_external_ant-wireless_hidl" remote="corvette-github" revision="ce589dc08e4215b063bfac73eb7b9b52cf46d944" upstream="refs/heads/lineage-24.0" />
+  <project path="external/json-c" name="LineageOS/android_external_json-c" remote="corvette-github" revision="53b84fa96d174d7debafa3ac560dc36271872637" upstream="refs/heads/lineage-24.0" />
+  <project path="packages/resources/devicesettings" name="LineageOS/android_packages_resources_devicesettings" remote="corvette-github" revision="2ce5243cdf6c5d06f73404081631fa316488cc08" upstream="refs/heads/lineage-24.0" />
+  <project path="device/lineage/sepolicy" name="LineageOS/android_device_lineage_sepolicy" remote="corvette-github" revision="d6071a6cf321eb14fbab96b9c2910ea5eccb5baa" upstream="refs/heads/lineage-24.0" />
+  <project path="vendor/codeaurora/telephony" name="LineageOS/android_vendor_codeaurora_telephony" remote="corvette-github" revision="d7cc05840b4ff02790742a8e71196479a2bdf671" upstream="refs/heads/lineage-24.0" />
+  <project path="device/oneplus/corvette" name="android_device_oneplus_corvette" remote="corvette-local" revision="8312ae8903bfb3cf595bcaf527758c658de84272" upstream="refs/heads/17.0" clone-depth="3" />
+  <project path="device/oneplus/sm8650-common" name="android_device_oneplus_sm8650-common" remote="corvette-local" revision="8d204e354ad2d96d85146781928d6f7a4936a053" upstream="refs/heads/17.0" clone-depth="2" />
+  <project path="hardware/oplus" name="android_hardware_oplus" remote="corvette-local" revision="590bc3c01a97dd5efce5e6dd43a945522d825d4a" upstream="refs/heads/17.0" clone-depth="2" />
+  <project path="kernel/oneplus/sm8650" name="android_kernel_oneplus_sm8650" remote="corvette-local" revision="eb2113f8ff1a02fe07ed81ec1b29fe2c894583ef" upstream="refs/heads/17.0" clone-depth="2" />
+  <project path="kernel/oneplus/sm8650-modules" name="android_kernel_oneplus_sm8650-modules" remote="corvette-local" revision="7cd4310011904c1cd4be951c85646c2923efed00" upstream="refs/heads/17.0" clone-depth="2" />
+  <project path="kernel/oneplus/sm8650-devicetrees" name="android_kernel_oneplus_sm8650-devicetrees" remote="corvette-local" revision="bec72a928f7a40717660f99a8a2b9e83637c162b" upstream="refs/heads/17.0" clone-depth="2" />
+  <project path="hardware/lineage/compat" name="LineageOS/android_hardware_lineage_compat" remote="corvette-github" revision="f94b92825fe40b51ad03cc000abea3405ed148f4" upstream="refs/heads/lineage-24.0" />
+  <project path="hardware/lineage/interfaces" name="LineageOS/android_hardware_lineage_interfaces" remote="corvette-github" revision="17defbdde35213d2fe2cb64815b128b0b690b10f" upstream="refs/heads/lineage-24.0" />
+  <project path="prebuilts/extract-tools" name="LineageOS/android_prebuilts_extract-tools" remote="corvette-github" revision="aaeb969a477321411279c03799f45ae9f94f770b" upstream="refs/heads/lineage-24.0" />
+  <project path="tools/extract-utils" name="LineageOS/android_tools_extract-utils" remote="corvette-github" revision="cb1891793d55bc15f1b5b0ee9a2490c819f60d0f" upstream="refs/heads/lineage-24.0" />
+  <project path="device/qcom/sepolicy" name="LineageOS/android_device_qcom_sepolicy" remote="corvette-github" revision="a8385f33b31aac5ba7f001413f4d67c7c9bf632e" upstream="refs/heads/lineage-24.0" />
+  <project path="device/qcom/sepolicy_vndr/sm8650" name="LineageOS/android_device_qcom_sepolicy_vndr" remote="corvette-github" revision="d2c4e54d56fe2d78de8c023ef70ba78da1ec7899" upstream="refs/heads/lineage-24.0-caf-sm8650" />
+  <project path="hardware/qcom-caf/bootctrl" name="LineageOS/android_hardware_qcom_bootctrl" remote="corvette-github" revision="25092672e644459db328b43fd1c7c57cbff65c91" upstream="refs/heads/lineage-24.0-caf" />
+  <project path="hardware/qcom-caf/common" name="LineageOS/android_hardware_qcom-caf_common" remote="corvette-github" revision="9ef87ff96333c013cd9376e43477685397e926f6" upstream="refs/heads/lineage-24.0">
+    <linkfile src="os_pickup_sepolicy_vndr.mk" dest="device/qcom/sepolicy_vndr/SEPolicy.mk" />
+    <linkfile src="os_pickup_qssi.bp" dest="hardware/qcom-caf/sm8650/Android.bp" />
+  </project>
+  <project path="hardware/qcom-caf/sm8650/audio/agm" name="LineageOS/android_vendor_qcom_opensource_agm" remote="corvette-github" revision="01d9d5238f98bcb764a77396218863ee02cf3eed" upstream="refs/heads/lineage-24.0-caf-sm8650" />
+  <project path="hardware/qcom-caf/sm8650/audio/graphservices" name="LineageOS/android_vendor_qcom_opensource_audioreach-graphservices" remote="corvette-github" revision="49a735ba16fe132dbb2075590ff51603eafb68f7" upstream="refs/heads/lineage-24.0-caf-sm8650" />
+  <project path="hardware/qcom-caf/sm8650/audio/pal" name="LineageOS/android_vendor_qcom_opensource_arpal-lx" remote="corvette-github" revision="f0d9dc17d101bc2fe6d3ac1f4d1b69e0e14faf75" upstream="refs/heads/lineage-24.0-caf-sm8650" />
+  <project path="hardware/qcom-caf/sm8650/audio/primary-hal" name="LineageOS/android_hardware_qcom_audio-ar" remote="corvette-github" revision="d09e82ffa6318aeab074e3a1b0a58d1a9ab115bb" upstream="refs/heads/lineage-24.0-caf-sm8650" />
+  <project path="hardware/qcom-caf/sm8650/data-ipa-cfg-mgr" name="LineageOS/android_vendor_qcom_opensource_data-ipa-cfg-mgr" remote="corvette-github" revision="0b5c34253eb7786e84ba5f99b7c53c0f0331b839" upstream="refs/heads/lineage-24.0-caf-sm8650" />
+  <project path="hardware/qcom-caf/sm8650/dataipa" name="LineageOS/android_vendor_qcom_opensource_dataipa" remote="corvette-github" revision="5c103a0f8f3d253498096e0f956e83567b8684aa" upstream="refs/heads/lineage-24.0-caf-sm8650" />
+  <project path="hardware/qcom-caf/sm8650/display" name="LineageOS/android_hardware_qcom_display" remote="corvette-github" revision="f6f7c323daa307675ff086048d2e5dcb4198c237" upstream="refs/heads/lineage-24.0-caf-sm8650" />
+  <project path="hardware/qcom-caf/thermal" name="LineageOS/android_hardware_qcom_thermal" remote="corvette-github" revision="9f51820672aae23a278e7298034564064118d33f" upstream="refs/heads/lineage-24.0" />
+  <project path="hardware/qcom-caf/wlan" name="LineageOS/android_hardware_qcom_wlan" remote="corvette-github" revision="fdffc7b6c9bf385f529182f61be3fa46c5304731" upstream="refs/heads/lineage-24.0-caf" />
+  <project path="vendor/qcom/opensource/audio-hal/st-hal-ar" name="LineageOS/android_vendor_qcom_opensource_audio-hal_st-hal-ar" remote="corvette-github" revision="2b05733d2d7c0e6f3813d51ae0216160f4fef681" upstream="refs/heads/lineage-24.0" />
+  <project path="vendor/qcom/opensource/commonsys-intf/audio" name="LineageOS/android_vendor_qcom_opensource_audio-commonsys-intf" remote="corvette-github" revision="50598b206c44cf5366dc6b00cb7173c616f233ec" upstream="refs/heads/lineage-24.0" />
+  <project path="vendor/qcom/opensource/commonsys-intf/display" name="LineageOS/android_vendor_qcom_opensource_display-commonsys-intf" remote="corvette-github" revision="d5c4ba6c949d63981f898f76dc17eb9390a036f9" upstream="refs/heads/lineage-24.0" />
+  <project path="vendor/qcom/opensource/commonsys/audio" name="LineageOS/android_vendor_qcom_opensource_audio" remote="corvette-github" revision="d73c0cdc4877aea38e4f159fde9991022c8740d9" upstream="refs/heads/lineage-24.0" />
+  <project path="vendor/qcom/opensource/commonsys/display" name="LineageOS/android_vendor_qcom_opensource_display-commonsys" remote="corvette-github" revision="ced0605297b1320ea3877388132f5857fcf3a069" upstream="refs/heads/lineage-24.0" />
+  <project path="vendor/qcom/opensource/commonsys/wfd" name="LineageOS/android_vendor_qcom_opensource_wfd-commonsys" remote="corvette-github" revision="b54a2fce355046c790949e9ec3445a7065dc5665" upstream="refs/heads/lineage-24.0" />
+  <project path="vendor/qcom/opensource/core-utils-sys" name="LineageOS/android_vendor_qcom_opensource_core-utils-sys" remote="corvette-github" revision="85f1ee52984e1c24cd3c52cc55c47268c25fb357" upstream="refs/heads/lineage-24.0" />
+  <project path="vendor/qcom/opensource/core-utils-vendor" name="LineageOS/android_vendor_qcom_opensource_core-utils-vendor" remote="corvette-github" revision="414fa42592568a6d9537f804c3d7dd4a95fcfd86" upstream="refs/heads/lineage-24.0" />
+  <project path="vendor/qcom/opensource/dataservices" name="LineageOS/android_vendor_qcom_opensource_dataservices" remote="corvette-github" revision="86a07cbb22386860173943ab55720461981f47b2" upstream="refs/heads/lineage-24.0" />
+  <project path="vendor/qcom/opensource/display" name="LineageOS/android_vendor_qcom_opensource_display" remote="corvette-github" revision="74a5c56b6229dbe518b43cf781e4c52e1a5ecb71" upstream="refs/heads/lineage-24.0" />
+  <project path="vendor/qcom/opensource/healthd-ext" name="LineageOS/android_vendor_qcom_opensource_healthd-ext" remote="corvette-github" revision="ce14ba6b64268846c0aea9d50ecd2db2d70ec843" upstream="refs/heads/lineage-24.0" />
+  <project path="vendor/qcom/opensource/interfaces" name="LineageOS/android_vendor_qcom_opensource_interfaces" remote="corvette-github" revision="9deaa7bfcd39af9cc2300ea11a5307bd6e375d0e" upstream="refs/heads/lineage-24.0" />
+  <project path="vendor/qcom/opensource/libqspa" name="LineageOS/android_vendor_qcom_opensource_libqspa" remote="corvette-github" revision="5349531e2b04b1fb3562cbf7298670210f89d676" upstream="refs/heads/lineage-24.0" />
+  <project path="vendor/qcom/opensource/libvmmem" name="LineageOS/android_vendor_qcom_opensource_libvmmem" remote="corvette-github" revision="a4a0b08614eb1de238dd1fbe4cef94213560d5f1" upstream="refs/heads/lineage-24.0" />
+  <project path="vendor/qcom/opensource/power" name="LineageOS/android_vendor_qcom_opensource_power" remote="corvette-github" revision="a6984e1ec7774cbd1956346b1f74d8b578138729" upstream="refs/heads/lineage-24.0" />
+  <project path="vendor/qcom/opensource/thermal-engine" name="LineageOS/android_vendor_qcom_opensource_thermal-engine" remote="corvette-github" revision="0815f34094ebc952c8e1dd3619e384c7f9d1195b" upstream="refs/heads/lineage-24.0" />
+  <project path="vendor/qcom/opensource/usb" name="LineageOS/android_vendor_qcom_opensource_usb" remote="corvette-github" revision="12c947d8b27d1f4d0f93a05727917e280994d93d" upstream="refs/heads/lineage-24.0" />
+  <project path="vendor/qcom/opensource/vibrator" name="LineageOS/android_vendor_qcom_opensource_vibrator" remote="corvette-github" revision="d07eecb0ca03839ad5ef12a92f8c5dbffd370b8c" upstream="refs/heads/lineage-24.0" />
+</manifest>

@@ -1,0 +1,47 @@
+# Python bytecode
+__pycache__/
+*.py[cod]
+
+# Build and release artifacts
+out/
+out-release/
+build/
+*.log
+*.apk
+*.apk.idsig
+*.idsig
+*.img
+*.zip
+*.tar
+*.partial
+*.bin
+*.so
+*.ko
+*.mbn
+*.elf
+donor/
+vendor/
+private-backups/
+corvette-forks/
+*.orig
+*.rej
+
+# Signing material and device backups
+*.p12
+*.jks
+*.keystore
+*.pem
+*.pk8
+*.dpapi
+*.pass
+*.key
+*.pfx
+*.avbpubkey
+keystore.properties
+.env
+.env.*
+corvette-release-keys/
+release-keys/
+
+# Local SDK configuration
+local.properties

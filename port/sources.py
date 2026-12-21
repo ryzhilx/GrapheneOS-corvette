@@ -1,0 +1,127 @@
+from concurrent.futures import ThreadPoolExecutor
+import os
+from pathlib import Path
+import re
+import subprocess
+import sys
+import xml.etree.ElementTree as ET
+
+HERE = Path(__file__).resolve().parent
+TAG = "2026121600"
+GRAPHENE = "b8bb8e751c76ff8cf8b99a8b5162a323df32327c"
+LINEAGE = "8f999e214b9134cad51f34ff78ac62cb9c1db8a1"
+UPSTREAM_DEVICE = {
+    "device/oneplus/corvette": "9454918945ed3af6f3771c32cdc5f6066b2f8b98",
+    "device/oneplus/sm8650-common": "dd990311fb058fddb6097688c4f068c000b65cdf",
+}
+BASE = {
+    "device/oneplus/corvette": "5812c51b092ec0b6edd71c02ac9c07a899a934f9",
+    "device/oneplus/sm8650-common": "6f909abf9387aeb447df5fa854c0662f5136b2b4",
+    "hardware/oplus": "0bc7baf44929a5a44acae55cd22121b26ca5d91d",
+    "kernel/oneplus/sm8650": "e32af4c2d9f565b9f8399a8398fe525f4cef33ff",
+    "kernel/oneplus/sm8650-modules": "7cd4310011904c1cd4be951c85646c2923efed00",
+    "kernel/oneplus/sm8650-devicetrees": "ea1120066bf6e220cd3382713ac6956a8c5d6e84",
+}
+ONEPLUS = {
+    "device/oneplus/corvette": "8312ae8903bfb3cf595bcaf527758c658de84272",
+    "device/oneplus/sm8650-common": "8d204e354ad2d96d85146781928d6f7a4936a053",
+    "hardware/oplus": "590bc3c01a97dd5efce5e6dd43a945522d825d4a",
+    "kernel/oneplus/sm8650": "eb2113f8ff1a02fe07ed81ec1b29fe2c894583ef",
+    "kernel/oneplus/sm8650-modules": BASE["kernel/oneplus/sm8650-modules"],
+    "kernel/oneplus/sm8650-devicetrees": "bec72a928f7a40717660f99a8a2b9e83637c162b",
+}
+
+
+def local_manifest():
+    root = Path(os.environ.get("CORVETTE_FORKS", Path.home() / "corvette-forks")).resolve()
+    tree = ET.parse(HERE / "corvette.xml")
+    tree.find("remote[@name='corvette-local']").set("fetch", root.as_uri() + "/")
+    projects = tree.findall("project[@remote='corvette-local']")
+    if {p.get("path"): p.get("revision") for p in projects} != ONEPLUS:
+        raise ValueError("Unexpected GrapheneOS-corvette revisions")
+    for p in projects:
+        repo = root / (p.get("name") + ".git")
+        sha = subprocess.check_output(["git", "-C", repo, "rev-parse", p.get("upstream")], text=True)
+        if sha.strip() != p.get("revision"):
+            raise ValueError("Unexpected fork revision: " + str(repo))
+    return ET.tostring(tree.getroot(), encoding="utf-8", xml_declaration=True)
+
+
+def without_legacy_comments(text):
+    return re.sub(
+        r"(?m)^[ \t]*(?:# (?:Experimental local GrapheneOS|Local development kernel|"
+        r"Pineapple hardware modules|Block vendor fingerprint HAL|PJX110: oplus-fwk)|"
+        r"// (?:PJX110 uses the |PJX110: the Hall driver|No eSIM policy on PJX110|"
+        r"Settings runs with a per-user UID|Generated for the experimental PJX110)|"
+        r"/\* PJX110: select the corresponding Pineapple EVA[^\n]*\*/)[^\n]*\n", "", text)
+
+
+def pin(project):
+    name = project.get("name")
+    ref = project.get("revision", "lineage-24.0")
+    result = subprocess.check_output(
+        ["git", "ls-remote", "--exit-code", "--heads", "https://github.com/" + name + ".git", ref],
+        env=dict(os.environ, GIT_TERMINAL_PROMPT="0", GCM_INTERACTIVE="never"), timeout=60)
+    rev, branch = result.decode().strip().split()
+    if not re.fullmatch("[a-f0-9]{40}", rev) or branch != "refs/heads/" + ref:
+        raise ValueError((name, branch))
+    project.attrib = dict(path=project.get("path"), name=name, remote="corvette-github",
+                          revision=rev, upstream=branch)
+    for child in list(project):
+        if child.get("dest") not in {"device/qcom/sepolicy_vndr/SEPolicy.mk",
+                                     "hardware/qcom-caf/sm8650/Android.bp"}:
+            project.remove(child)
+    return project
+
+
+def generate(root):
+    manifest = root / "sources/manifest"
+    head = subprocess.check_output(["git", "-C", manifest, "rev-parse", "HEAD"]).decode().strip()
+    if head != GRAPHENE:
+        raise ValueError(head)
+    subprocess.run(["git", "-C", manifest, "-c", "gpg.ssh.allowedSignersFile=" +
+                    (root / "allowed_signers").as_posix(), "verify-tag", TAG], check=True)
+    base = ET.parse(manifest / "default.xml")
+    paths = {e.get("path", e.get("name")) for e in base.findall("project")}
+    lineage = ET.fromstring(subprocess.check_output(["curl.exe", "-fsSL", "--max-time", "40",
+        f"https://raw.githubusercontent.com/LineageOS/android/{LINEAGE}/snippets/lineage.xml"]))
+    local = ET.Element("manifest")
+    ET.SubElement(local, "remote", name="corvette-github", fetch="https://github.com/")
+    ET.SubElement(local, "remote", name="corvette-local", fetch="file:///corvette-forks/")
+    for path, sha in ONEPLUS.items():
+        ET.SubElement(local, "project", path=path, name="android_" + path.replace("/", "_"),
+                      remote="corvette-local", revision=sha, upstream="refs/heads/17.0",
+                      **{"clone-depth": "3" if path == "device/oneplus/corvette" else "2"})
+    default = ET.fromstring(subprocess.check_output(["curl.exe", "-fsSL", "--max-time", "40",
+        f"https://raw.githubusercontent.com/LineageOS/android/{LINEAGE}/default.xml"]))
+    selected = [item for item in default.findall("project") if item.get("path") in
+                {"hardware/nxp/nfc", "hardware/nxp/secure_element"}]
+    if len(selected) != 2:
+        raise ValueError("Missing NXP projects")
+    for item in lineage.findall("project"):
+        path = item.get("path")
+        if path in {"tools/extract-utils", "prebuilts/extract-tools", "device/qcom/sepolicy",
+                    "vendor/codeaurora/telephony", "device/lineage/sepolicy", "packages/resources/devicesettings",
+                    "external/ant-wireless/hidl", "external/json-c",
+                    "vendor/qcom/opensource/audio-hal/st-hal-ar-legacy",
+                    "device/qcom/sepolicy_vndr/sm8650", "hardware/lineage/interfaces",
+                    "hardware/lineage/compat", "hardware/qcom-caf/common", "hardware/qcom-caf/bootctrl",
+                    "hardware/qcom-caf/thermal", "hardware/qcom-caf/wlan"} or (
+                path.startswith(("hardware/qcom-caf/sm8650/", "vendor/qcom/opensource/"))
+                and "legacy" not in path and not path.endswith(("/st-hal", "/fm", "/libfmjni"))):
+            selected.append(item)
+    with ThreadPoolExecutor(5) as pool:
+        local.extend(pool.map(pin, selected))
+    additions = [e.get("path") for e in local.findall("project")]
+    if len(set(additions)) != len(additions) or paths.intersection(additions):
+        raise ValueError("Duplicate project " + str(paths.intersection(additions)))
+    ET.indent(local, space="  ")
+    ET.ElementTree(local).write(HERE / "corvette.xml", encoding="utf-8", xml_declaration=True)
+    print(len(paths), "upstream projects;", len(additions), "additional projects pinned")
+
+
+if __name__ == "__main__":
+    if sys.argv[1] == "local":
+        Path(sys.argv[2]).write_bytes(local_manifest())
+    else:
+        generate(Path(sys.argv[1]).resolve())

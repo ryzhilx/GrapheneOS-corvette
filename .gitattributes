@@ -1,0 +1,5 @@
+# Keep source files, patches and scripts in LF so they apply cleanly on Linux.
+* text=auto eol=lf
+*.patch text eol=lf
+*.sh text eol=lf
+*.py text eol=lf

@@ -1,0 +1,625 @@
+diff --git a/app/build.gradle.kts b/app/build.gradle.kts
+index 6f90bbc5d2a00f1e4b554ee991c8e18b215e03f5..4c4027bdf746280156e6571886effbf464037077 100644
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -48,8 +48,10 @@ android {
+         applicationId = "app.grapheneos.camera"
+         minSdk = 29
+         targetSdk = 37
+-        versionCode = 95
+-        versionName = versionCode.toString()
++        versionCode = 99
++        versionName = "${versionCode}-corvette"
++
++        buildConfigField("boolean", "CORVETTE_TEST_HOOK", "false")
+ 
+         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+     }
+@@ -71,6 +73,16 @@ android {
+             // isDebuggable = false
+         }
+ 
++        create("corvette") {
++            initWith(getByName("release"))
++            applicationIdSuffix = ".corvette"
++            resValue("string", "app_name", "Camera c")
++            buildConfigField("boolean", "CORVETTE_TEST_HOOK", "true")
++            if (useKeystoreProperties) {
++                signingConfig = signingConfigs.getByName("release")
++            }
++        }
++
+         create("play") {
+             initWith(getByName("release"))
+             applicationIdSuffix = ".play"
+diff --git a/app/src/main/AndroidManifest.xml b/app/src/main/AndroidManifest.xml
+index 3e970ee7de7c8491b8d02cf4e4bcacee2fe58a18..68fcac0f8a0279bec41ce5c428e81d03fdd733c9 100644
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -33,6 +33,7 @@
+         android:fullBackupContent="@xml/full_backup_content"
+         android:icon="@mipmap/ic_launcher"
+         android:resizeableActivity="false"
++        android:largeHeap="true"
+         android:label="@string/app_name"
+         android:supportsRtl="true"
+         android:theme="@style/Theme.App"
+diff --git a/app/src/main/java/app/grapheneos/camera/CamConfig.kt b/app/src/main/java/app/grapheneos/camera/CamConfig.kt
+index 5a0b21b625f790e9b8be50b6aa209aad25b185b5..f79079ee2cf15e0024cfd93c0bfe1a641da8a905 100644
+--- a/app/src/main/java/app/grapheneos/camera/CamConfig.kt
++++ b/app/src/main/java/app/grapheneos/camera/CamConfig.kt
+@@ -73,15 +73,22 @@ import java.util.concurrent.Executors
+ import kotlin.concurrent.thread
+ 
+ // note that enum constant name is used as a name of a SharedPreferences instance
+-enum class CameraMode(val extensionMode: Int, val uiName: Int) {
++enum class CameraMode(val extensionMode: Int, val uiName: Int, val multiFrameFrames: Int = 0) {
+     QR_SCAN(ExtensionMode.NONE, R.string.qr_scan_mode),
+     AUTO(ExtensionMode.AUTO, R.string.auto_mode),
+     FACE_RETOUCH(ExtensionMode.FACE_RETOUCH, R.string.face_retouch_mode),
+     PORTRAIT(ExtensionMode.BOKEH, R.string.portrait_mode),
+-    NIGHT(ExtensionMode.NIGHT, R.string.night_mode),
+-    HDR(ExtensionMode.HDR, R.string.hdr_mode),
++    NIGHT(ExtensionMode.NONE, R.string.night_mode, 5),
++    HDR(ExtensionMode.NONE, R.string.hdr_mode, 3),
++    MACRO(ExtensionMode.NONE, R.string.macro_mode),
+     CAMERA(ExtensionMode.NONE, R.string.camera),
+-    VIDEO(ExtensionMode.NONE, R.string.video),
++    VIDEO(ExtensionMode.NONE, R.string.video);
++
++    val bottomTab: CameraMode
++        get() = when (this) {
++            QR_SCAN, VIDEO -> this
++            else -> CAMERA
++        }
+ }
+ 
+ @SuppressLint("UnsafeOptInUsageError")
+@@ -232,6 +239,32 @@ class CamConfig(private val mActivity: MainActivity) {
+         // snapshots away for no reason or keeps them on a camera that cannot bind them.
+         private val snapshotDropReason = HashMap<SnapshotProbeKey, String?>()
+ 
++        private fun findMacroCameraId(activity: MainActivity): String? {
++            return try {
++                val manager = activity.getSystemService(CameraManager::class.java)
++                manager.cameraIdList.mapNotNull { id ->
++                    val c = manager.getCameraCharacteristics(id)
++                    if (c.get(CameraCharacteristics.LENS_FACING) != CameraCharacteristics.LENS_FACING_BACK) {
++                        return@mapNotNull null
++                    }
++                    val size = c.get(CameraCharacteristics.SENSOR_INFO_PHYSICAL_SIZE)
++                        ?: return@mapNotNull null
++                    val pixels = c.get(CameraCharacteristics.SENSOR_INFO_PIXEL_ARRAY_SIZE)
++                        ?: return@mapNotNull null
++                    val focal = c.get(CameraCharacteristics.LENS_INFO_AVAILABLE_FOCAL_LENGTHS)
++                        ?.minOrNull() ?: return@mapNotNull null
++                    if (pixels.width <= 2000 && pixels.height <= 1500 && focal < 2.5f) {
++                        id to (size.width * size.height)
++                    } else {
++                        null
++                    }
++                }.minByOrNull { it.second }?.first
++            } catch (e: Exception) {
++                Log.w(TAG, "Macro camera detection failed", e)
++                null
++            }
++        }
++
+         // A cache hit and a repeated probe reach the same verdict, so this is the only thing that
+         // tells them apart from the outside.
+         @VisibleForTesting
+@@ -422,6 +455,25 @@ class CamConfig(private val mActivity: MainActivity) {
+         .requireLensFacing(DEFAULT_LENS_FACING)
+         .build()
+ 
++    private val macroCameraId: String? by lazy {
++        findMacroCameraId(mActivity).also { Log.i(TAG, "Macro camera id=$it") }
++    }
++
++    private val macroCameraSelector: CameraSelector? by lazy {
++        val id = macroCameraId ?: return@lazy null
++        CameraSelector.Builder()
++            .addCameraFilter { cameraInfos ->
++                cameraInfos.filter { info ->
++                    try {
++                        Camera2CameraInfo.from(info).cameraId == id
++                    } catch (e: IllegalArgumentException) {
++                        false
++                    }
++                }
++            }
++            .build()
++    }
++
+     var gridType: GridType = SettingValues.Default.GRID_TYPE
+         set(value) {
+             val editor = commonPref.edit()
+@@ -1114,6 +1166,9 @@ class CamConfig(private val mActivity: MainActivity) {
+     }
+ 
+     fun toggleCameraSelector() {
++        if (currentMode == CameraMode.MACRO) {
++            return
++        }
+ 
+         // Manually switch to the opposite lens facing
+         lensFacing =
+@@ -1576,23 +1631,23 @@ class CamConfig(private val mActivity: MainActivity) {
+ 
+         if (mActivity.isDestroyed || mActivity.isFinishing) return
+ 
+-        // Test whether the current lens facing is supported by the current device
+-        // If not then silently switch to the other lens facing
+-        // (Snackbar/popup message can be shown before startCamera is called
+-        // in specific cases of explicitly switching to another side or if
+-        // the camera is expected)
+-        if (!isLensFacingSupported(lensFacing)) {
+-            lensFacing = if (lensFacing == CameraSelector.LENS_FACING_BACK) {
+-                CameraSelector.LENS_FACING_FRONT
+-            } else {
+-                CameraSelector.LENS_FACING_BACK
++        val macroSelector = if (currentMode == CameraMode.MACRO) macroCameraSelector else null
++        if (macroSelector != null) {
++            lensFacing = CameraSelector.LENS_FACING_BACK
++            cameraSelector = macroSelector
++        } else {
++            if (!isLensFacingSupported(lensFacing)) {
++                lensFacing = if (lensFacing == CameraSelector.LENS_FACING_BACK) {
++                    CameraSelector.LENS_FACING_FRONT
++                } else {
++                    CameraSelector.LENS_FACING_BACK
++                }
+             }
+-        }
+ 
+-
+-        cameraSelector = CameraSelector.Builder()
+-            .requireLensFacing(lensFacing)
+-            .build()
++            cameraSelector = CameraSelector.Builder()
++                .requireLensFacing(lensFacing)
++                .build()
++        }
+ 
+         val builder = ImageCapture.Builder()
+ 
+@@ -1666,6 +1721,7 @@ class CamConfig(private val mActivity: MainActivity) {
+ 
+         val captureMode = when {
+             waitForFocusLock -> ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY
++            currentMode == CameraMode.NIGHT -> ImageCapture.CAPTURE_MODE_MAXIMIZE_QUALITY
+             // CameraX drops ZSL for extensions only after binding, too late for the session.
+             enableZsl && appliedExtension == null -> ImageCapture.CAPTURE_MODE_ZERO_SHUTTER_LAG
+             else -> ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY
+@@ -2060,7 +2116,8 @@ class CamConfig(private val mActivity: MainActivity) {
+     private fun availableModes(): Set<CameraMode> {
+         return CameraMode.entries.filter {
+             when (it) {
+-                CameraMode.CAMERA, CameraMode.VIDEO -> true
++                CameraMode.CAMERA, CameraMode.VIDEO, CameraMode.HDR, CameraMode.NIGHT -> true
++                CameraMode.MACRO -> macroCameraSelector != null
+                 CameraMode.QR_SCAN -> mActivity !is SecureMainActivity
+                 else -> {
+                     check(it.extensionMode != ExtensionMode.NONE)
+@@ -2162,7 +2219,9 @@ class CamConfig(private val mActivity: MainActivity) {
+     @SuppressLint("ClickableViewAccessibility")
+     private fun buildTabs() {
+         val tabLayout = mActivity.tabLayout
+-        val availableModes = availableModes()
++        val modes = availableModes()
++        mActivity.updatePhotoMenu(modes.filter { it.bottomTab == CameraMode.CAMERA })
++        val availableModes = modes.filterTo(linkedSetOf()) { it == it.bottomTab }
+ 
+         if (availableModes == tabLayout.getAllModes()) {
+             return
+@@ -2194,7 +2253,7 @@ class CamConfig(private val mActivity: MainActivity) {
+ 
+                 // Highlight the mode the camera is really in, not the default one: the tabs are
+                 // also rebuilt long after startup, once the extension probes report back.
+-                tabLayout.addTab(tab, mode == currentMode)
++                tabLayout.addTab(tab, mode == currentMode.bottomTab)
+             }
+         }
+     }
+@@ -2215,6 +2274,7 @@ class CamConfig(private val mActivity: MainActivity) {
+         if (isQRMode) {
+             mActivity.qrOverlay.visibility = View.VISIBLE
+             mActivity.thirdOption.visibility = View.INVISIBLE
++            mActivity.flipCameraCircle.visibility = View.VISIBLE
+ 
+             if (scanAllCodes) {
+                 mActivity.setFlipCameraIcon(
+@@ -2238,6 +2298,8 @@ class CamConfig(private val mActivity: MainActivity) {
+         } else {
+             mActivity.qrOverlay.visibility = View.INVISIBLE
+             mActivity.thirdOption.visibility = View.VISIBLE
++            mActivity.flipCameraCircle.visibility =
++                if (mode == CameraMode.MACRO) View.INVISIBLE else View.VISIBLE
+             mActivity.setFlipCameraIcon(R.drawable.flip_camera, R.string.flip_camera)
+             mActivity.cancelButtonView.visibility = View.VISIBLE
+ 
+@@ -2262,7 +2324,7 @@ class CamConfig(private val mActivity: MainActivity) {
+         // another mode from inside startCamera(). Left until after that rebind, which blocks the
+         // main thread for long enough to swallow the animation whole.
+         if (mActivity.shouldShowCameraModeTabs()) {
+-            mActivity.tabLayout.getTabForMode(currentMode)?.let { tab ->
++            mActivity.tabLayout.getTabForMode(currentMode.bottomTab)?.let { tab ->
+                 mActivity.tabLayout.goToTab(tab)
+             }
+         }
+diff --git a/app/src/main/java/app/grapheneos/camera/capturer/ImageCapturer.kt b/app/src/main/java/app/grapheneos/camera/capturer/ImageCapturer.kt
+index 3dc68acfb0b8afc15b9ecf71e8a0fb4316720a00..f6a2e2df86536cb4e92f07c4e208394bf268a6f8 100644
+--- a/app/src/main/java/app/grapheneos/camera/capturer/ImageCapturer.kt
++++ b/app/src/main/java/app/grapheneos/camera/capturer/ImageCapturer.kt
+@@ -24,6 +24,7 @@ import app.grapheneos.camera.ui.activities.SecureMainActivity
+ import app.grapheneos.camera.ui.showIgnoringShortEdgeMode
+ import app.grapheneos.camera.util.printStackTraceToString
+ import com.google.android.material.dialog.MaterialAlertDialogBuilder
++import java.util.Date
+ 
+ private const val imageFileFormat = ".jpg"
+ 
+@@ -31,9 +32,10 @@ class ImageCapturer(val mActivity: MainActivity) {
+     val camConfig = mActivity.camConfig
+ 
+     val isTakingPicture: Boolean
+-        get() = currentImageSaver != null
++        get() = currentImageSaver != null || multiFrameCapturer?.isRunning == true
+ 
+     private var currentImageSaver : ImageSaver? = null
++    private var multiFrameCapturer: MultiFrameCapturer? = null
+ 
+     private var isCaptureButtonFaded = false
+ 
+@@ -98,6 +100,20 @@ class ImageCapturer(val mActivity: MainActivity) {
+ 
+         val imageCapture = camConfig.imageCapture!!
+ 
++        if (camConfig.currentMode.multiFrameFrames > 0) {
++            if (multiFrameCapturer != null) return
++            val capturer = MultiFrameCapturer(
++                this,
++                camConfig.currentMode,
++                imageMetadata.isReversedHorizontal,
++                imageMetadata.location,
++            )
++            multiFrameCapturer = capturer
++            fadeCaptureButton()
++            capturer.start()
++            return
++        }
++
+         val imageSaver = ImageSaver(
+             this,
+             mActivity.applicationContext,
+@@ -119,16 +135,64 @@ class ImageCapturer(val mActivity: MainActivity) {
+     fun cancelPendingCaptureRequest() {
+         if (isTakingPicture) {
+             currentImageSaver?.cancelCaptureRequest()
+-
+-            unfadeCaptureButton()
+-            currentImageSaver = null
++            if (currentImageSaver != null) {
++                currentImageSaver = null
++                unfadeCaptureButton()
++            }
++            multiFrameCapturer?.let { capturer ->
++                if (capturer.cancelCapture()) {
++                    multiFrameCapturer = null
++                    unfadeCaptureButton()
++                }
++            }
+         }
+     }
+ 
+     fun onCaptureSuccess() {
+         unfadeCaptureButton()
+         currentImageSaver = null
++        captureFeedback()
++    }
++
++    fun onMultiFrameShutter() {
++        captureFeedback()
++    }
++
++    fun onMultiFrameProgress(message: String) {
++        if (!mActivity.isDestroyed && !mActivity.isFinishing) {
++            mActivity.showMessage(message)
++        }
++    }
++
++    fun onMultiFrameProcessed(processed: ByteArray, metadata: ImageCapture.Metadata, capturedAt: Date) {
++        val preview = mActivity.imagePreview
++        val imageSaver = ImageSaver(
++            this,
++            mActivity.applicationContext,
++            camConfig.photoQuality,
++            camConfig.storageLocation,
++            imageFileFormat,
++            metadata,
++            camConfig.removeExifAfterCapture,
++            targetThumbnailWidth = preview.width.takeIf { it > 0 } ?: 512,
++            targetThumbnailHeight = preview.height.takeIf { it > 0 } ?: 512,
++        )
++        currentImageSaver = imageSaver
++        multiFrameCapturer = null
++        imageSaver.saveProcessedJpeg(processed, capturedAt)
++    }
+ 
++    fun onMultiFrameError(message: String) {
++        Log.e(TAG, "onMultiFrameError: $message")
++        multiFrameCapturer = null
++        unfadeCaptureButton()
++        mActivity.previewLoader.visibility = View.GONE
++        if (!mActivity.isDestroyed && !mActivity.isFinishing) {
++            mActivity.showMessage(message)
++        }
++    }
++
++    private fun captureFeedback() {
+         camConfig.mPlayer.playShutterSound()
+         camConfig.snapPreview()
+ 
+@@ -176,6 +240,9 @@ class ImageCapturer(val mActivity: MainActivity) {
+     }
+ 
+     fun onImageSaverSuccess(item: CapturedItem) {
++        currentImageSaver = null
++        multiFrameCapturer = null
++        unfadeCaptureButton()
+         camConfig.updateLastCapturedItem(item)
+ 
+         if (mActivity is SecureMainActivity) {
+@@ -189,6 +256,9 @@ class ImageCapturer(val mActivity: MainActivity) {
+ 
+     fun onImageSaverError(exception: ImageSaverException, skipErrorDialog: Boolean) {
+         Log.e(TAG, "onImageSaverError", exception)
++        currentImageSaver = null
++        multiFrameCapturer = null
++        unfadeCaptureButton()
+         mActivity.previewLoader.visibility = View.GONE
+ 
+         if (!mActivity.isStarted) {
+diff --git a/app/src/main/java/app/grapheneos/camera/capturer/ImageSaver.kt b/app/src/main/java/app/grapheneos/camera/capturer/ImageSaver.kt
+index b48353816a6600a52369e0a62e71f92d91152ab8..65470991425ddf030cebb3cc3675d7f50b956528 100644
+--- a/app/src/main/java/app/grapheneos/camera/capturer/ImageSaver.kt
++++ b/app/src/main/java/app/grapheneos/camera/capturer/ImageSaver.kt
+@@ -70,7 +70,7 @@ class ImageSaver(
+     @Px val targetThumbnailHeight: Int,
+ ) : ImageCapture.OnImageCapturedCallback()
+ {
+-    val captureTime = Date()
++    var captureTime = Date()
+     val contentResolver = appContext.contentResolver
+     val mainThreadExecutor = appContext.mainExecutor
+ 
+@@ -123,6 +123,15 @@ class ImageSaver(
+         }
+     }
+ 
++    fun saveProcessedJpeg(jpegBytes: ByteArray, capturedAt: Date) {
++        captureTime = capturedAt
++        origJpegBytes = jpegBytes
++        cropRect = null
++        orientation = 0
++        shouldUseExifOrientation = true
++        imageWriterExecutor.execute(this::saveImage)
++    }
++
+     private fun withoutTrailingPadding(jpeg: ByteArray): ByteArray {
+         val length = jpeg.indexOfLast { it != 0.toByte() } + 1
+         if (length == jpeg.size) {
+diff --git a/app/src/main/java/app/grapheneos/camera/ui/activities/MainActivity.kt b/app/src/main/java/app/grapheneos/camera/ui/activities/MainActivity.kt
+index 658a5f72d8295f1bdc2bd1ea4aa74cb5907bad56..ea2881cc719c873a49ce653540ec73a0f47d3575 100644
+--- a/app/src/main/java/app/grapheneos/camera/ui/activities/MainActivity.kt
++++ b/app/src/main/java/app/grapheneos/camera/ui/activities/MainActivity.kt
+@@ -70,6 +70,7 @@ import androidx.core.view.marginTop
+ import androidx.core.view.updateLayoutParams
+ import androidx.core.view.updateMargins
+ import app.grapheneos.camera.App
++import app.grapheneos.camera.BuildConfig
+ import app.grapheneos.camera.CamConfig
+ import app.grapheneos.camera.CameraMode
+ import app.grapheneos.camera.CapturedItem
+@@ -146,6 +147,11 @@ open class MainActivity : AppCompatActivity(),
+         private set
+ 
+     @Volatile
++    private var corvetteTestMode: String? = null
++    private var corvetteTestCapture = false
++    private var corvetteTestDelayMs = 1500L
++    private var corvetteTestTriggered = false
++
+     private var frameCopyPending = false
+ 
+     // When the copy waiting in [lastFrame] was taken, or 0 when there is none waiting.
+@@ -810,6 +816,9 @@ open class MainActivity : AppCompatActivity(),
+                 camConfig.reloadSettings()
+ 
+                 restartRecordingIfPermissionsWasUnavailable()
++                if (BuildConfig.CORVETTE_TEST_HOOK) {
++                    scheduleCorvetteTestCapture()
++                }
+             } else {
+                 showPreviewTransition()
+             }
+@@ -999,9 +1008,18 @@ open class MainActivity : AppCompatActivity(),
+         qrScanToggles = binding.qrScanToggles
+ 
+         var isInsetSet = false
++        val photoGap = (binding.photoMode.layoutParams as ViewGroup.MarginLayoutParams).topMargin
+ 
+         ViewCompat.setOnApplyWindowInsetsListener(rootView) { view, windowInsets ->
+             val insets = windowInsets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.systemBars())
++            val cutout = windowInsets.getInsetsIgnoringVisibility(WindowInsetsCompat.Type.displayCutout())
++            val photoTop = maxOf(insets.top, cutout.top) + photoGap
++            val photoParams = binding.photoMode.layoutParams as ViewGroup.MarginLayoutParams
++            if (photoParams.topMargin != photoTop) {
++                binding.photoMode.updateLayoutParams<ViewGroup.MarginLayoutParams> {
++                    topMargin = photoTop
++                }
++            }
+ 
+             view.layoutParams = (view.layoutParams as ViewGroup.MarginLayoutParams).let {
+                 it.setMargins(
+@@ -1133,6 +1151,36 @@ open class MainActivity : AppCompatActivity(),
+                 showMessage(R.string.video_audio_recording_muted)
+             }
+         }
++
++        if (BuildConfig.CORVETTE_TEST_HOOK) {
++            corvetteTestMode = intent.getStringExtra("corvette_mode")
++            corvetteTestCapture = intent.getBooleanExtra("corvette_capture", false)
++            corvetteTestDelayMs = intent.getLongExtra("corvette_delay_ms", 1500L).coerceIn(0L, 30000L)
++            val requested = corvetteTestMode
++            if (requested != null) {
++                try {
++                    val mode = CameraMode.valueOf(requested)
++                    if (mode != camConfig.currentMode) camConfig.switchMode(mode)
++                } catch (e: Exception) {
++                    Log.w(TAG, "Ignoring unknown corvette_mode=$requested", e)
++                }
++            }
++        }
++    }
++
++    private fun scheduleCorvetteTestCapture() {
++        if (!corvetteTestCapture || corvetteTestTriggered) return
++        val requested = corvetteTestMode
++        if (requested != null && requested != camConfig.currentMode.name) return
++        corvetteTestTriggered = true
++        handler.postDelayed({
++            if (!isDestroyed && !isFinishing && camConfig.camera != null && camConfig.imageCapture != null) {
++                Log.i(TAG, "Corvette test capture mode=${camConfig.currentMode}")
++                imageCapturer.takePicture()
++            } else {
++                Log.w(TAG, "Corvette test capture skipped: camera not ready")
++            }
++        }, corvetteTestDelayMs)
+     }
+ 
+     private fun repositionTabLayout() {
+@@ -1183,13 +1231,40 @@ open class MainActivity : AppCompatActivity(),
+             })
+     }
+ 
++    fun updatePhotoMenu(photoModes: List<CameraMode>) {
++        val button = binding.photoMode
++        val current = camConfig.currentMode
++        button.isVisible = current.bottomTab == CameraMode.CAMERA && photoModes.size > 1
++        if (!button.isVisible) return
++
++        fun label(mode: CameraMode) =
++            if (mode == CameraMode.CAMERA) R.string.photo_standard else mode.uiName
++
++        button.setText(label(current))
++        button.setOnClickListener {
++            tabLayout.settleNow()
++            if (current != camConfig.currentMode || cdTimer.isRunning ||
++                imageCapturer.isTakingPicture || videoCapturer.isRecording) return@setOnClickListener
++
++            val preferred = listOf(CameraMode.CAMERA, CameraMode.HDR, CameraMode.NIGHT, CameraMode.MACRO)
++            val ordered = preferred.filter { it in photoModes } + (photoModes - preferred)
++            showPhotoPicker(button, ordered, current, ::label) { next ->
++                if (current == camConfig.currentMode && next != current &&
++                    !cdTimer.isRunning && !imageCapturer.isTakingPicture && !videoCapturer.isRecording) {
++                    showPreviewTransition()
++                    camConfig.switchMode(next)
++                }
++            }
++        }
++    }
++
+     fun finalizeMode(tab: TabLayout.Tab? = null) {
+ 
+         // The strip is untouchable during a recording but not while its start sound still plays, and
+         // rebinding the camera there starts the queued recording on a dead recorder. The touch may
+         // already have dragged the strip, so put it back on the mode the camera is really in.
+-        if (videoCapturer.isRecording) {
+-            tabLayout.getTabForMode(camConfig.currentMode)?.let {
++        if (videoCapturer.isRecording || imageCapturer.isTakingPicture) {
++            tabLayout.getTabForMode(camConfig.currentMode.bottomTab)?.let {
+                 tabLayout.goToTab(it)
+             }
+             return
+@@ -1197,7 +1272,8 @@ open class MainActivity : AppCompatActivity(),
+ 
+         val selectedTab = tab ?: tabLayout.selectedTab
+         if (selectedTab != null) {
+-            val mode = selectedTab.tag as CameraMode
++            val target = selectedTab.tag as CameraMode
++            val mode = if (target == camConfig.currentMode.bottomTab) camConfig.currentMode else target
+ 
+             // Blurred while the strip is still gliding, not once the camera has gone: the rebind
+             // holds the main thread for half a second, so a transition left to the stream state
+diff --git a/app/src/main/res/drawable/photo_chevron.xml b/app/src/main/res/drawable/photo_chevron.xml
+new file mode 100644
+index 0000000000000000000000000000000000000000..79fd63a47200b95d6a32a380b90e98a6f5690ae8
+--- /dev/null
++++ b/app/src/main/res/drawable/photo_chevron.xml
+@@ -0,0 +1,7 @@
++<vector xmlns:android="http://schemas.android.com/apk/res/android"
++    android:width="16dp" android:height="16dp"
++    android:viewportWidth="16" android:viewportHeight="16">
++    <path android:pathData="M3,6 L8,11 L13,6" android:strokeWidth="1.8"
++        android:strokeColor="#FFFFFF" android:strokeLineCap="round"
++        android:strokeLineJoin="round" />
++</vector>
+diff --git a/app/src/main/res/layout/activity_main.xml b/app/src/main/res/layout/activity_main.xml
+index a14a515c07fbfce7609dd7e7bb36561dc5ae5fdc..753248651acd4e0c2d13a78abb164e63b608edd6 100644
+--- a/app/src/main/res/layout/activity_main.xml
++++ b/app/src/main/res/layout/activity_main.xml
+@@ -512,6 +512,24 @@
+ 
+         </FrameLayout>
+ 
++        <com.google.android.material.button.MaterialButton
++            android:id="@+id/photo_mode"
++            android:layout_width="wrap_content"
++            android:layout_height="48dp"
++            android:layout_centerHorizontal="true"
++            android:layout_marginTop="4dp"
++            android:visibility="gone"
++            android:textColor="@android:color/white"
++            android:textAllCaps="false"
++            android:paddingHorizontal="16dp"
++            android:maxLines="1"
++            app:backgroundTint="#B3000000"
++            app:cornerRadius="24dp"
++            app:icon="@drawable/photo_chevron"
++            app:iconGravity="textEnd"
++            app:iconTint="@android:color/white"
++            app:iconPadding="6dp" />
++
+         <ImageButton
+             android:id="@+id/settings_option"
+             android:layout_alignParentTop="true"
+diff --git a/app/src/main/res/values/strings.xml b/app/src/main/res/values/strings.xml
+index 314fa7abb7980e629121ecc9f92ecf5270c18c6b..a33f1cc6b80b8137e40d87122ef80c874c4adbcc 100644
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -67,14 +67,20 @@
+     <string name="cancel_timer">Cancel Timer</string>
+     <string name="video_capture_label">Record Video</string>
+ 
+-    <string name="camera">CAMERA</string>
+-    <string name="video">VIDEO</string>
++    <string name="camera">Camera</string>
++    <string name="video">Video</string>
++    <string name="photo_standard">Standard</string>
+     <string name="portrait_mode">PORTRAIT</string>
+     <string name="hdr_mode">HDR</string>
+-    <string name="night_mode">NIGHT</string>
++    <string name="night_mode">Night</string>
++    <string name="macro_mode">Macro</string>
+     <string name="face_retouch_mode">FACE RETOUCH</string>
+     <string name="auto_mode">AUTO</string>
+-    <string name="qr_scan_mode">QR SCAN</string>
++    <string name="qr_scan_mode">QR Scan</string>
++    <string name="multi_frame_progress">%1$s %2$d/%3$d</string>
++    <string name="multi_frame_processing">%1$s: processing %2$d frames…</string>
++    <string name="multi_frame_unsupported">This camera does not support exposure compensation</string>
++    <string name="multi_frame_failed">Multi-frame capture failed</string>
+     <string name="aspect_ratio_16_9">16:9</string>
+     <string name="aspect_ratio_4_3">4:3</string>
+     <string name="share_media">Share Media</string>

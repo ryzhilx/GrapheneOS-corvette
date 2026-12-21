@@ -1,0 +1,132 @@
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+
+
+def digest(path):
+    with path.open("rb") as f:
+        return hashlib.file_digest(f, "sha256").hexdigest()
+
+
+def verify_gki(root, build):
+    cert = build / "out/sm8650/certs/signing_key.x509"
+    extract = build / "kernel/oneplus/sm8650/scripts/extract-module-sig.pl"
+    modules = sorted((root / "system_dlkm").glob("*.ko"))
+    if len(modules) != 60:
+        raise ValueError("Unexpected system_dlkm contents")
+    with tempfile.TemporaryDirectory() as tmp:
+        pem = Path(tmp) / "kernel.crt"
+        body = Path(tmp) / "module"
+        subprocess.run(["openssl", "x509", "-inform", "DER", "-in", cert, "-out", pem], check=True)
+        for module in modules:
+            body.write_bytes(subprocess.check_output(["perl", extract, "-0", module], stderr=subprocess.PIPE))
+            signature = subprocess.check_output(["perl", extract, "-s", module], stderr=subprocess.PIPE)
+            result = subprocess.run(["openssl", "cms", "-verify", "-binary", "-inform", "DER",
+                                     "-nointern", "-certfile", pem, "-CAfile", pem, "-purpose", "any",
+                                     "-content", body, "-out", "/dev/null"], input=signature, stderr=subprocess.PIPE)
+            if result.returncode:
+                raise ValueError((module, result.stderr.decode()))
+    print("Verified GKI signatures:", len(modules), "certificate SHA256:", digest(cert))
+    return digest(cert)
+
+
+def publish(top, build, reports):
+    out = build / "out/sm8650"
+    release = (out / "include/config/kernel.release").read_text().strip()
+    abi = json.loads((reports / "kernel/abi-all.json").read_text())
+    staged = json.loads((reports / "kernel/modules-stage.json").read_text())
+    dt = json.loads((reports / "linux-dt.json").read_text())
+    dest = top / "vendor/oneplus/pjx110-kernel"
+    if abi["issues"] or abi["in_tree_only"] or not release == abi["release"] == staged["release"]:
+        raise ValueError("Invalid kernel ABI report")
+    if dt["missing"] or len(dt["tested"]) != 8:
+        raise ValueError("Incomplete board test")
+    image = out / "arch/arm64/boot/Image"
+    hardened = "-corvette-va48" in release
+    keys_dir = Path(os.environ.get("CORVETTE_RELEASE_KEYS", Path.home() / "corvette-release-keys"))
+    signing_key = keys_dir / "kernel_modules.pem" if hardened else out / "certs/signing_key.pem"
+    if hardened:
+        expected = subprocess.check_output(["openssl", "x509", "-in", signing_key, "-outform", "DER"])
+        if expected != (out / "certs/signing_key.x509").read_bytes():
+            raise ValueError("Kernel module signing certificate mismatch")
+    if digest(image) != digest(reports / "kernel/Image") or digest(out / ".config") != digest(reports / "kernel/.config"):
+        raise ValueError("Kernel changed")
+    dtbo = reports / "dtbo.unsigned.bin"
+    if digest(dtbo) != dt["unsigned_table"]["sha256"]:
+        raise ValueError("Unexpected DTBO")
+    selected = Path(staged["stage"])
+    load = {k: set(v["load"]) for k, v in abi["partitions"].items()}
+    if any(v["missing"] for v in abi["partitions"].values()) or not load["vendor_boot"] <= load["recovery"]:
+        raise ValueError("Incomplete ramdisk")
+    groups = {"system_dlkm": load["system_dlkm"], "vendor_dlkm": load["vendor_dlkm"],
+              "vendor_ramdisk": load["recovery"]}
+    if {k: len(v) for k, v in groups.items()} != staged["packaged"]:
+        raise ValueError("Inconsistent module lists")
+    requested = set.union(*groups.values())
+    if len(requested) != 522 or "qmi_helpers.ko" not in groups["vendor_ramdisk"]:
+        raise ValueError("Unexpected driver set")
+    originals = {}
+    for sub in ("sm8650", "sm8650-modules"):
+        for path in (build / "out" / sub).rglob("*.ko"):
+            if path.name in requested:
+                if path.name in originals or digest(path) != abi["modules"][path.name]["sha256"]:
+                    raise ValueError(path)
+                originals[path.name] = path
+    with tempfile.TemporaryDirectory(dir=dest.parent) as tmp:
+        root = Path(tmp) / "inputs"
+        (root / "dtb").mkdir(parents=True)
+        shutil.copyfile(image, root / "Image")
+        shutil.copyfile(dtbo, root / "dtbo.bin")
+        tree = Path(dt["source"])
+        ufdt = Path(os.environ.get("CORVETTE_UFDT_OVERLAY",
+                                   build / "host/libufdt/ufdt_apply_overlay"))
+        if not ufdt.is_file():
+            raise ValueError("Missing ufdt_apply_overlay: " + str(ufdt))
+        for entry in dt["tested"]:
+            base, overlay = tree / "merged" / entry["base"], tree / "merged" / entry["overlay"]
+            result = Path(tmp) / "combined.dtb"
+            subprocess.run([str(ufdt), base, overlay, result],
+                           stdout=subprocess.DEVNULL, check=True)
+            if digest(result) != entry["applied_sha256"]:
+                raise ValueError(base)
+            shutil.copyfile(base, root / "dtb" / base.name)
+        if len(list((root / "dtb").glob("*.dtb"))) != 4:
+            raise ValueError("Expected four Pineapple DTBs")
+        for part, files in groups.items():
+            (root / part).mkdir()
+            for name in sorted(files):
+                target = root / part / name
+                subprocess.run(["llvm-strip-18", "--strip-debug", "-o", target, originals[name]], check=True)
+                if digest(target) != digest(selected / part / name):
+                    raise ValueError(name)
+                if part == "system_dlkm":
+                    subprocess.run([out / "scripts/sign-file", "sha256", signing_key,
+                                    out / "certs/signing_key.x509", target], check=True)
+                    if subprocess.check_output(["/usr/sbin/modinfo", "-F", "sig_hashalgo", target]).strip() != b"sha256":
+                        raise ValueError("Missing GKI signature: " + name)
+
+        def hashes(folder):
+            return {str(p.relative_to(folder)): digest(p) for p in sorted(folder.rglob("*")) if p.is_file()}
+
+        cert_digest = verify_gki(root, build)
+        files = hashes(root)
+        if dest.exists():
+            if hashes(dest) != files:
+                raise ValueError("Existing kernel inputs differ; inspect before replacing")
+        else:
+            root.rename(dest)
+        report = {"release": release, "files": files,
+                  "gki_test_signed": 0 if hardened else len(groups["system_dlkm"]),
+                  "gki_release_signed": len(groups["system_dlkm"]) if hardened else 0,
+                  "gki_certificate_sha256": cert_digest, "flashable": False}
+        (reports / "kernel/android-inputs.json").write_text(json.dumps(report, indent=2))
+        print(release, "Android inputs:", len(files), "GKI signatures:", len(groups["system_dlkm"]))
+
+
+if __name__ == "__main__":
+    publish(*(Path(p).resolve() for p in sys.argv[1:]))
