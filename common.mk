@@ -112,12 +112,6 @@ PRODUCT_COPY_FILES += \
     frameworks/native/data/etc/android.hardware.camera.full.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.camera.full.xml \
     frameworks/native/data/etc/android.hardware.camera.raw.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.camera.raw.xml
 
-# Context Hub
-ifneq ($(TARGET_IS_TABLET),true)
-PRODUCT_COPY_FILES += \
-    frameworks/native/data/etc/android.hardware.context_hub.xml:$(TARGET_COPY_OUT_ODM)/etc/permissions/android.hardware.context_hub.xml
-endif
-
 # Dalvik
 $(call inherit-product, frameworks/native/build/phone-xhdpi-6144-dalvik-heap.mk)
 
@@ -143,8 +137,7 @@ PRODUCT_COPY_FILES += \
 # Doze
 ifneq ($(TARGET_IS_TABLET),true)
 PRODUCT_PACKAGES += \
-    OPlusFrameworksResPhoneCommon \
-    OPlusSettingsResPhoneCommon
+    OPlusFrameworksResPhoneCommon
 endif
 
 # DRM
@@ -154,12 +147,9 @@ PRODUCT_PACKAGES += \
 # Enforce generic ramdisk allow list
 $(call inherit-product, $(SRC_TARGET_DIR)/product/generic_ramdisk.mk)
 
-# Face unlock
-PRODUCT_COPY_FILES += \
-    frameworks/native/data/etc/android.hardware.biometrics.face.xml:$(TARGET_COPY_OUT_VENDOR)/etc/permissions/android.hardware.biometrics.face.xml
-
 # Fastboot
 PRODUCT_PACKAGES += \
+    fastbootd \
     android.hardware.fastboot-service.example_recovery
 
 # Fingerprint
@@ -194,17 +184,12 @@ PRODUCT_PACKAGES += \
     android.hardware.health-service.qti \
     android.hardware.health-service.qti_recovery
 
-# Hotword enrollment
-PRODUCT_COPY_FILES += \
-    $(LOCAL_PATH)/configs/permissions/privapp-permissions-hotword.xml:$(TARGET_COPY_OUT_PRODUCT)/etc/permissions/privapp-permissions-hotword.xml
-
 # HWUI
 TARGET_USES_VULKAN := true
 
 # Init
 PRODUCT_PACKAGES += \
     fstab.qcom \
-    fstab.qcom.first_stage_ramdisk \
     init.class_main.sh \
     init.kernel.post_boot.sh \
     init.kernel.post_boot-cliffs_default_3_4_1.sh \
@@ -231,17 +216,6 @@ PRODUCT_PACKAGES += \
     IPACM_Filter_cfg.xml
 endif
 
-# IR
-ifneq ($(TARGET_IS_TABLET),true)
-$(call inherit-product, vendor/oneplus/ir/config.mk)
-
-PRODUCT_PACKAGES += \
-    android.hardware.ir-service.oplus
-
-PRODUCT_COPY_FILES += \
-    frameworks/native/data/etc/android.hardware.consumerir.xml:$(TARGET_COPY_OUT_ODM)/etc/permissions/android.hardware.consumerir.xml
-endif
-
 # Kernel
 PRODUCT_COPY_FILES += \
     kernel/oneplus/sm8650/modules.systemdlkm_blocklist.msm.pineapple:$(TARGET_COPY_OUT_VENDOR_DLKM)/lib/modules/system_dlkm.modules.blocklist
@@ -259,12 +233,6 @@ PRODUCT_SOONG_NAMESPACES += \
     hardware/nxp/keymint/generic \
     hardware/nxp/weaver/generic
 endif
-
-# Lineage Health
-PRODUCT_PACKAGES += \
-    vendor.lineage.health-service.default
-
-$(call soong_config_set,lineage_health,charging_control_charging_path,/sys/class/oplus_chg/battery/mmi_charging_enable)
 
 # LiveDisplay
 PRODUCT_PACKAGES += \
@@ -328,10 +296,9 @@ PRODUCT_PACKAGES += \
 endif
 
 # Partitions
-PRODUCT_PACKAGES += \
-    vendor_bt_firmware_mountpoint \
-    vendor_dsp_mountpoint \
-    vendor_firmware_mnt_mountpoint
+PRODUCT_COPY_FILES += device/oneplus/sm8650-common/pjx110-empty:$(TARGET_COPY_OUT_VENDOR)/bt_firmware/.keep
+PRODUCT_COPY_FILES += device/oneplus/sm8650-common/pjx110-empty:$(TARGET_COPY_OUT_VENDOR)/dsp/.keep
+PRODUCT_COPY_FILES += device/oneplus/sm8650-common/pjx110-empty:$(TARGET_COPY_OUT_VENDOR)/firmware_mnt/.keep
 
 PRODUCT_USE_DYNAMIC_PARTITIONS := true
 
@@ -347,7 +314,7 @@ PRODUCT_COPY_FILES += \
 PRODUCT_COPY_FILES += \
     vendor/qcom/opensource/power/config/pineapple/powerhint.xml:$(TARGET_COPY_OUT_VENDOR)/etc/powerhint.xml
 
-$(call soong_config_set,qtipower,mode_ext_lib,power-ext-oplus)
+$(call soong_config_set,qtipower,mode_ext_lib,//hardware/oplus:power-ext-oplus)
 
 # QSPA
 PRODUCT_PACKAGES += \
@@ -491,7 +458,6 @@ DEVICE_FRAMEWORK_COMPATIBILITY_MATRIX_FILE += \
     hardware/qcom-caf/common/vendor_framework_compatibility_matrix.xml
 DEVICE_FRAMEWORK_MANIFEST_FILE += device/oneplus/sm8650-common/vintf/framework_manifest.xml
 DEVICE_MANIFEST_FILE := \
-    $(AUDIO_HAL_DIR)/configs/common/manifest_non_qmaa.xml \
     $(AUDIO_HAL_DIR)/configs/common/manifest_non_qmaa_extn.xml \
     $(LOCAL_PATH)/vintf/manifest_pineapple.xml
 DEVICE_MATRIX_FILE := hardware/qcom-caf/common/compatibility_matrix.xml
@@ -528,8 +494,7 @@ PRODUCT_COPY_FILES += \
 PRODUCT_PACKAGES += \
     firmware_wlanmdsp.otaupdate_symlink
 
-# Dolby
-$(call inherit-product, vendor/oneplus/dolby/config.mk)
-
 # Inherit from the proprietary files makefile.
 $(call inherit-product, vendor/oneplus/sm8650-common/sm8650-common-vendor.mk)
+
+PRODUCT_COPY_FILES += device/oneplus/sm8650-common/init/fstab.qcom:$(TARGET_COPY_OUT_VENDOR_RAMDISK)/first_stage_ramdisk/fstab.qcom

@@ -19,14 +19,6 @@ prebuilt_etc {
     vendor: true,
 }
 
-prebuilt_first_stage_ramdisk {
-    name: "fstab.qcom.first_stage_ramdisk",
-    src: "fstab.qcom",
-    filename: "fstab.qcom",
-    vendor_ramdisk: true,
-    install_in_root: true,
-}
-
 prebuilt_etc {
     name: "init.oplus.rc",
     src: "init.oplus.rc",
