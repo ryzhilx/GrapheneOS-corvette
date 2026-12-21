@@ -1,3 +1,4 @@
+// Modified for PJX110 on 2026-12-21.
 hidl_package_root {
     name: "vendor.oplus",
     path: "hardware/oplus/interfaces/oplus",

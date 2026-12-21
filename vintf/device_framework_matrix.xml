@@ -1,3 +1,4 @@
+<!-- Modified for PJX110 on 2026-12-21. -->
 <compatibility-matrix version="4.0" type="framework">
     <hal format="hidl" optional="true">
         <name>android.hardware.media.c2</name>
