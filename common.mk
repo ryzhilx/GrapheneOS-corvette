@@ -1,3 +1,4 @@
+# Modified for PJX110 on 2026-12-21.
 #
 # SPDX-FileCopyrightText: The LineageOS Project
 # SPDX-License-Identifier: Apache-2.0
