@@ -13,6 +13,7 @@
 / {
     model = "Qualcomm Technologies, Inc. Pineapple MTP,corvette";
 
+    qcom,msm-id = <557 0x10000>, <577 0x10000>, <557 0x20000>, <577 0x20000>;
     oplus,project-id = <23814>;
     oplus,hw-id = <OPLUS_EVB1 OPLUS_EVB3 OPLUS_T0 OPLUS_EVT1 OPLUS_EVT2 OPLUS_DVT1 OPLUS_DVT2 OPLUS_PVT1>;
 };
