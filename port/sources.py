@@ -30,20 +30,38 @@ ONEPLUS = {
     "kernel/oneplus/sm8650-modules": BASE["kernel/oneplus/sm8650-modules"],
     "kernel/oneplus/sm8650-devicetrees": "bec72a928f7a40717660f99a8a2b9e83637c162b",
 }
+BRANCHES = {
+    "device/oneplus/corvette": "device-corvette",
+    "device/oneplus/sm8650-common": "device-sm8650-common",
+    "hardware/oplus": "hardware-oplus",
+    "kernel/oneplus/sm8650": "kernel-sm8650",
+    "kernel/oneplus/sm8650-modules": "kernel-sm8650-modules",
+    "kernel/oneplus/sm8650-devicetrees": "kernel-sm8650-devicetrees",
+}
 
 
 def local_manifest():
-    root = Path(os.environ.get("CORVETTE_FORKS", Path.home() / "corvette-forks")).resolve()
+    root = HERE.parent
     tree = ET.parse(HERE / "corvette.xml")
-    tree.find("remote[@name='corvette-local']").set("fetch", root.as_uri() + "/")
+    tree.find("remote[@name='corvette-local']").set("fetch", root.parent.as_uri().rstrip("/") + "/")
     projects = tree.findall("project[@remote='corvette-local']")
     if {p.get("path"): p.get("revision") for p in projects} != ONEPLUS:
         raise ValueError("Unexpected GrapheneOS-corvette revisions")
+    refs = subprocess.check_output(["git", "-C", root, "for-each-ref", "--format=%(refname) %(objectname)",
+                                    "refs/heads", "refs/remotes/origin"], text=True)
+    tips = dict(line.split(" ", 1) for line in refs.splitlines())
     for p in projects:
-        repo = root / (p.get("name") + ".git")
-        sha = subprocess.check_output(["git", "-C", repo, "rev-parse", p.get("upstream")], text=True)
-        if sha.strip() != p.get("revision"):
-            raise ValueError("Unexpected fork revision: " + str(repo))
+        branch = BRANCHES[p.get("path")]
+        head = "refs/heads/" + branch
+        if p.get("name") != "GrapheneOS-corvette" or p.get("upstream") != head:
+            raise ValueError("Unexpected project for " + branch)
+        p.set("name", root.name)
+        for ref in (head, "refs/remotes/origin/" + branch):
+            if tips.get(ref) == p.get("revision"):
+                p.set("upstream", ref)
+                break
+        else:
+            raise ValueError("Missing pinned branch: " + branch)
     return ET.tostring(tree.getroot(), encoding="utf-8", xml_declaration=True)
 
 
@@ -87,10 +105,10 @@ def generate(root):
         f"https://raw.githubusercontent.com/LineageOS/android/{LINEAGE}/snippets/lineage.xml"]))
     local = ET.Element("manifest")
     ET.SubElement(local, "remote", name="corvette-github", fetch="https://github.com/")
-    ET.SubElement(local, "remote", name="corvette-local", fetch="file:///corvette-forks/")
+    ET.SubElement(local, "remote", name="corvette-local", fetch="file:///")
     for path, sha in ONEPLUS.items():
-        ET.SubElement(local, "project", path=path, name="android_" + path.replace("/", "_"),
-                      remote="corvette-local", revision=sha, upstream="refs/heads/17.0",
+        ET.SubElement(local, "project", path=path, name="GrapheneOS-corvette",
+                      remote="corvette-local", revision=sha, upstream="refs/heads/" + BRANCHES[path],
                       **{"clone-depth": "3" if path == "device/oneplus/corvette" else "2"})
     default = ET.fromstring(subprocess.check_output(["curl.exe", "-fsSL", "--max-time", "40",
         f"https://raw.githubusercontent.com/LineageOS/android/{LINEAGE}/default.xml"]))
