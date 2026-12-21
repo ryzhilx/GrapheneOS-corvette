@@ -4,9 +4,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 
-java_library {
-    name: "oplus-fwk",
-    installable: true,
+filegroup {
+    name: "pjx110-oplus-fwk-sources",
+    path: "src",
 
     srcs: [
         "src/**/*.aidl",

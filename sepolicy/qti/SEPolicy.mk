@@ -30,3 +30,6 @@ SYSTEM_EXT_PUBLIC_SEPOLICY_DIRS += \
 endif
 
 include device/lineage/sepolicy/libperfmgr/sepolicy.mk
+
+SYSTEM_EXT_PUBLIC_SEPOLICY_DIRS += vendor/oneplus/pjx110-framework/sepolicy/public
+BOARD_VENDOR_SEPOLICY_DIRS += vendor/oneplus/pjx110-framework/sepolicy/dynamic vendor/oneplus/pjx110-framework/sepolicy/vendor

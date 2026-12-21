@@ -3,15 +3,3 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 
-phony {
-    name: "OplusEuicc",
-    required: [
-        "EuiccPolicy",
-        "EuiccPolicyOplus",
-    ],
-}
-
-runtime_resource_overlay {
-    name: "EuiccPolicyOplus",
-    product_specific: true,
-}

@@ -799,6 +799,7 @@ aidl_interface {
     owner: "oplus",
 
     backend: {
+        rust: { enabled: false },
         cpp: {
             enabled: true,
         },
