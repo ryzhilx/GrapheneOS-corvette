@@ -1,0 +1,5 @@
+# Display
+persist.vendor.display.pxlw.iris_feature=0x83370780
+
+# Radio
+ro.vendor.oplus.regionmark=CN
