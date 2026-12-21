@@ -44,6 +44,6 @@ done
 
 ## Лицензии
 
-- GrapheneOS-corvette и [NcmTetheringOverlay](https://github.com/LineageOS/android_vendor_lineage/tree/bfb09cb1a181a1ad928a7cd529886a3b70838861/overlay/rro_packages/NcmTetheringOverlay) (The Android Open Source Project) — [Apache-2.0](LICENSE).
+- Оригинальный код порта и [NcmTetheringOverlay](https://github.com/LineageOS/android_vendor_lineage/tree/bfb09cb1a181a1ad928a7cd529886a3b70838861/overlay/rro_packages/NcmTetheringOverlay) (The Android Open Source Project) — [Apache-2.0](LICENSE).
 - Изменённая [GrapheneOS Camera 95](https://github.com/GrapheneOS/Camera/tree/95), © 2021–2025 GrapheneOS — [MIT](licenses/MIT-GrapheneOS-Camera.txt).
 - Патч `grapheneos_flags` из [GrapheneOS/kernel_common-6.1](https://github.com/GrapheneOS/kernel_common-6.1/tree/683243df516a57a4fe61c60c2d2adfa712a2088d), Dmitry Muhomor и Daniel Micay — [GPL-2.0](licenses/GPL-2.0.txt).

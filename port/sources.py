@@ -7,6 +7,7 @@ import sys
 import xml.etree.ElementTree as ET
 
 HERE = Path(__file__).resolve().parent
+REPOSITORY = "GrapheneOS-corvette"
 TAG = "2026121600"
 GRAPHENE = "b8bb8e751c76ff8cf8b99a8b5162a323df32327c"
 LINEAGE = "8f999e214b9134cad51f34ff78ac62cb9c1db8a1"
@@ -46,14 +47,14 @@ def local_manifest():
     tree.find("remote[@name='corvette-local']").set("fetch", root.parent.as_uri().rstrip("/") + "/")
     projects = tree.findall("project[@remote='corvette-local']")
     if {p.get("path"): p.get("revision") for p in projects} != ONEPLUS:
-        raise ValueError("Unexpected GrapheneOS-corvette revisions")
+        raise ValueError(f"Unexpected {REPOSITORY} revisions")
     refs = subprocess.check_output(["git", "-C", root, "for-each-ref", "--format=%(refname) %(objectname)",
                                     "refs/heads", "refs/remotes/origin"], text=True)
     tips = dict(line.split(" ", 1) for line in refs.splitlines())
     for p in projects:
         branch = BRANCHES[p.get("path")]
         head = "refs/heads/" + branch
-        if p.get("name") != "GrapheneOS-corvette" or p.get("upstream") != head:
+        if p.get("name") != REPOSITORY or p.get("upstream") != head:
             raise ValueError("Unexpected project for " + branch)
         p.set("name", root.name)
         for ref in (head, "refs/remotes/origin/" + branch):
@@ -107,7 +108,7 @@ def generate(root):
     ET.SubElement(local, "remote", name="corvette-github", fetch="https://github.com/")
     ET.SubElement(local, "remote", name="corvette-local", fetch="file:///")
     for path, sha in ONEPLUS.items():
-        ET.SubElement(local, "project", path=path, name="GrapheneOS-corvette",
+        ET.SubElement(local, "project", path=path, name=REPOSITORY,
                       remote="corvette-local", revision=sha, upstream="refs/heads/" + BRANCHES[path],
                       **{"clone-depth": "3" if path == "device/oneplus/corvette" else "2"})
     default = ET.fromstring(subprocess.check_output(["curl.exe", "-fsSL", "--max-time", "40",
