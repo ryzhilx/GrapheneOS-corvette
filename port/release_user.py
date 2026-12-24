@@ -14,7 +14,6 @@ import sys
 import tempfile
 import zipfile
 
-from audio_trial import files as audio_files, dsp_files
 from check_boot import digest, ramdisk
 from check_plan import GROUPS, LOCATIONS, OTA
 import dlkm
@@ -46,6 +45,105 @@ SYSTEMUI_FILES = [
     "SYSTEM_EXT/priv-app/SystemUI/oat/arm64/SystemUI.odex",
     "SYSTEM_EXT/priv-app/SystemUI/oat/arm64/SystemUI.vdex",
 ]
+AUDIO_FILES = {
+    "hw/audio.primary.pineapple.so": "4433061877f145b663a85ea15dd1e8dc7340283cbc028564c11ec93cc8673261",
+    "libar-pal.so": "bb80a0f769d800d9cbbe50b69e9f879c7f7f406af64c739a139b8e8b470c521b",
+    "libagm.so": "65fc6d9cc5621920951975e9d4d661f12692116f103897a4bf7db3a304bad208",
+}
+DSP_FILES = {
+    "libsixth_rx_v3_5_21.so": "de2c631441d03adbaa208ab3a0ca7283aaaaf37f79b4f19b2ed247f6f4ea662b",
+    "nlc_bgth_v1_5.so": "cf11d9e9d8e48783024c737657a159c49f7ad2298aa7d163795b9ccb74e87540",
+    "capi_opve_v2_0.so": "c3b9d323654b125aa5937329071b84c101c6e70d5208b5af7678d1ae41592b8a",
+}
+PERFD = "VENDOR/lib64/libqti-perfd.so"
+PERFD_STOCK = "e89635e8a96dc7ac4615dd1b63bd1c64009a6ef44fbe0cfe9bb7929a4624bdf4"
+PERFD_WALT = "ac5e44dabe531c43c3508ed7b5514d48ac3b6fd936e4a0234f8182f3fe166e43"
+PERFD_NATIVE = "9a4aeabff5ff53fd2e447ebcdb48fb08b93b7528e4f320cdd3471a29dec1acd7"
+PERF_BOOSTS = "VENDOR/etc/perf/perfboostsconfig.xml"
+PERF_NO_STORAGE = "f78dbfe900b9896cc6035ab6e6881168192954c3a5505ba63170fdcefc81436f"
+PERF_STORAGE = b"0x42C10000, 0x1,"
+PERF_LAUNCH = ((1937, PERF_STORAGE + b" "), (5850, PERF_STORAGE + b" "),
+               (8346, b" " + PERF_STORAGE), (12650, b" " + PERF_STORAGE),
+               (15602, PERF_STORAGE + b" "))
+PERF_INPUTS = {
+    "ODM/lib64/liboplus-uah-client.so": "70d77e29f764ee93d3e4f3ce85db12646412079d25366aa7568f57bf3855960e",
+    "VENDOR/etc/perf/targetresourceconfigs.xml": "4114b85a5b873e7e833dd17bb99fa1b64b8edc343a89368df21f4205b88bb7a5",
+    PERF_BOOSTS: "ece0de5309a1c5684e227ae41e93de614cf616c671b7bc3a64a9168b1630e751",
+    "VENDOR/etc/perf/commonresourceconfigs.xml": "4feb9491f25d886380fc20fd08e3c938673133e946f06dacc22ca3052d6af0cf",
+    "VENDOR/etc/perf/targetconfig.xml": "3f01b82209018139429f2ed336b4d21e010d1ff1f95e99232a7372fecb3c4f1b",
+}
+
+
+def perf_input(path):
+    if path.resolve() != path or not path.is_file() or path.stat().st_nlink != 1:
+        raise ValueError("Invalid performance input: " + path.name)
+    return path.read_bytes()
+
+
+def replace_perf(path, result):
+    with tempfile.TemporaryDirectory(dir=path.parent) as tmp:
+        staged = Path(tmp) / path.name
+        staged.write_bytes(result)
+        staged.chmod(stat.S_IMODE(path.stat().st_mode))
+        os.replace(staged, path)
+
+
+def configure_perf(tree):
+    tree = tree.resolve()
+    data = perf_input(tree / PERFD)
+    if hashlib.sha256(data).hexdigest() not in (PERFD_STOCK, PERFD_WALT, PERFD_NATIVE):
+        raise ValueError("Unexpected perfd version")
+    boosts = perf_input(tree / PERF_BOOSTS)
+    current = hashlib.sha256(boosts).hexdigest()
+    if current not in (PERF_INPUTS[PERF_BOOSTS], PERF_NO_STORAGE):
+        raise ValueError("Unexpected launch profiles")
+    for name, expected in PERF_INPUTS.items():
+        if name != PERF_BOOSTS and hashlib.sha256(perf_input(tree / name)).hexdigest() != expected:
+            raise ValueError("Unexpected performance input: " + name)
+    props = perf_input(tree / "VENDOR/build.prop").decode().splitlines()
+    if not {"ro.product.vendor.device=corvette", "ro.product.vendor.name=pjx110",
+            "ro.board.platform=pineapple"}.issubset(props):
+        raise ValueError("Expected PJX110 Pineapple vendor")
+    result = bytearray(data)
+    result[0x2FD78:0x2FD7C] = bytes.fromhex("e9031f2a")
+    result[0x30E88:0x30E8C] = bytes.fromhex("201540b9")
+    if hashlib.sha256(result).hexdigest() != PERFD_NATIVE:
+        raise ValueError("Unexpected perfd routing")
+    edited = boosts
+    if current != PERF_NO_STORAGE:
+        for offset, pair in reversed(PERF_LAUNCH):
+            if edited[offset:offset + len(pair)] != pair:
+                raise ValueError("Unexpected storage request")
+            edited = edited[:offset] + edited[offset + len(pair):]
+        if hashlib.sha256(edited).hexdigest() != PERF_NO_STORAGE:
+            raise ValueError("Unexpected launch profile edits")
+    if edited != boosts:
+        replace_perf(tree / PERF_BOOSTS, edited)
+    if result != data:
+        try:
+            replace_perf(tree / PERFD, result)
+        except OSError:
+            if edited != boosts:
+                replace_perf(tree / PERF_BOOSTS, boosts)
+            raise
+
+
+def configure_zram(tree):
+    tree = tree.resolve()
+    path = tree / "VENDOR/bin/init.kernel.post_boot.sh"
+    if path.resolve() != tree / "VENDOR/bin/init.kernel.post_boot.sh" or path.stat().st_nlink != 1:
+        raise ValueError("Invalid vendor script path")
+    current = path.read_bytes()
+    original = current.replace(b"$zRamSizeMB -gt 8192", b"$zRamSizeMB -gt 6144").replace(
+        b"let zRamSizeMB=8192", b"let zRamSizeMB=6144")
+    if hashlib.sha256(original).hexdigest() != "f3b166d896d8def20f70c119f17f524e605d8bacdf9d8acfef8141895d900154":
+        raise ValueError("Unexpected post-boot script")
+    trial = original.replace(b"$zRamSizeMB -gt 6144", b"$zRamSizeMB -gt 8192").replace(
+        b"let zRamSizeMB=6144", b"let zRamSizeMB=8192")
+    if current not in (original, trial) or trial.count(b"8192") != original.count(b"8192") + 2:
+        raise ValueError("Unexpected ZRAM limit")
+    if current != trial:
+        path.write_bytes(trial)
 
 
 def avbtool(top):
@@ -181,10 +279,10 @@ def same_apk_payload(a, b):
 
 
 def verify_port_payloads(top, tree, tools, signed=False):
-    for rel, h in audio_files.items():
+    for rel, h in AUDIO_FILES.items():
         if digest(tree / "VENDOR" / ("lib64/" + rel)) != h:
             raise ValueError("Vendor audio mismatch: " + rel)
-    for rel, h in dsp_files.items():
+    for rel, h in DSP_FILES.items():
         if digest(tree / "ODM/lib/rfsa/adsp" / rel) != h:
             raise ValueError("ODM DSP mismatch: " + rel)
     health = "VENDOR/bin/hw/android.hardware.health-service.qti"
@@ -209,10 +307,10 @@ def verify_port_payloads(top, tree, tools, signed=False):
         subprocess.run([tools / "fsck.erofs", "--extract=" + tmp, "--no-preserve",
                         str(imgs / "vendor.img")], check=True,
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        for rel, h in audio_files.items():
+        for rel, h in AUDIO_FILES.items():
             if digest(Path(tmp) / "lib64" / rel) != h:
                 raise ValueError("vendor.img audio mismatch: " + rel)
-        for rel, h in dsp_files.items():
+        for rel, h in DSP_FILES.items():
             if digest(Path(tmp) / "lib/rfsa/adsp" / rel) != h:
                 raise ValueError("vendor.img DSP mismatch: " + rel)
         if digest(Path(tmp) / "bin/hw/android.hardware.health-service.qti") != health_hash:
@@ -282,9 +380,9 @@ def prepare(top, keys, archive):
     shutil.copytree(original, TREE, symlinks=True)
     images = TREE / "IMAGES"
     donor = top / "vendor/oneplus/sm8650-common/proprietary/vendor/lib64"
-    paths = {"lib64/" + n: (donor / n, h) for n, h in audio_files.items()}
+    paths = {"lib64/" + n: (donor / n, h) for n, h in AUDIO_FILES.items()}
     paths.update({"lib/rfsa/adsp/" + n: (original / "ODM/lib/rfsa/adsp" / n, h)
-                  for n, h in dsp_files.items()})
+                  for n, h in DSP_FILES.items()})
     health = "bin/hw/android.hardware.health-service.qti"
     paths[health] = (original / "VENDOR" / health, digest(original / "VENDOR" / health))
     for src, h in paths.values():
@@ -304,6 +402,8 @@ def prepare(top, keys, archive):
     config.write_text("\n".join(sorted(lines)) + "\n")
     oemcrypto.install(top, TREE, archive)
     dlkm.install(top, TREE)
+    configure_perf(TREE)
+    configure_zram(TREE)
     for n in ("odm.img", "system_dlkm.img", "vendor.img", "vbmeta_vendor.img",
               "vbmeta_system.img", "vbmeta.img"):
         p = images / n

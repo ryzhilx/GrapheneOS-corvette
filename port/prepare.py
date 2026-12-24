@@ -3,10 +3,12 @@ from pathlib import Path
 import re
 import subprocess
 import sys
+import xml.etree.ElementTree as ET
 from sources import BASE, HERE, ONEPLUS, UPSTREAM_DEVICE, without_legacy_comments
 
 DEVICE = "device/oneplus/corvette"
 COMMON = "device/oneplus/sm8650-common"
+PINNER_OVERLAY = "overlay/OPlusFrameworksResCommon/res/values/config.xml"
 DROP = {"Context hub", "eSIM", "Hotword enrollment", "WiFi Display (vendor)",
         "WiFi Display (system) - from marvel_g A171WEH.20"}
 MISSING = {"odm/etc/oem_stx_platform_license.pfm", "odm/lib64/libclstc_fod_color.so",
@@ -54,6 +56,26 @@ def sections(text, names):
         if count != 1:
             raise ValueError(name)
     return text
+
+
+def arm64_pinner(xml):
+    arrays = ET.fromstring(xml).findall("string-array[@name='config_defaultPinnerServiceFiles']")
+    if len(arrays) != 1:
+        raise ValueError("Check PinnerService resource")
+    paths = [item.text.strip('"') for item in arrays[0].findall("item")]
+    obsolete = [path for path in paths if path.startswith(("/system/lib/", "/vendor/lib/"))]
+    if len(set(obsolete)) != 20 or len(obsolete) != 20:
+        raise ValueError("Check 32-bit PinnerService entries")
+    for path in obsolete:
+        item = f'<item>"{path}"</item>'
+        if path.replace("/lib/", "/lib64/", 1) not in paths or xml.count(item) != 1:
+            raise ValueError("Check PinnerService pair: " + path)
+    removed = {f'<item>"{path}"</item>' for path in obsolete}
+    lines = xml.splitlines(keepends=True)
+    kept = [line for line in lines if line.strip() not in removed]
+    if len(lines) - len(kept) != len(removed):
+        raise ValueError("Check PinnerService formatting")
+    return "".join(kept)
 
 
 def prepare(root, dest, *, revisions=ONEPLUS):
@@ -223,6 +245,10 @@ endif
         edits[repo, file] = "\n".join(lines) + "\n"
     if set(changes["framework_resources_removed"]) != UNSUPPORTED:
         raise ValueError("Unexpected overlay")
+    if "/core_64_bit_only.mk)" not in edits[DEVICE, "pjx110.mk"]:
+        raise ValueError("Check PJX110 ABI")
+    previous_pinner = edits[COMMON, PINNER_OVERLAY]
+    edits[COMMON, PINNER_OVERLAY] = arm64_pinner(previous_pinner)
     thresholds = "overlay-lineage/frameworks/base/packages/SettingsLib/res/values/config.xml"
     xml = original(root, COMMON, thresholds)
     for speed, mw in (("Slowly", 5000), ("Fast", 7500)):
@@ -255,6 +281,9 @@ endif
         if target.exists() and target.read_text() != data:
             existing = target.read_text()
             normalized = without_legacy_comments(existing)
+            if (repo, file) == (COMMON, PINNER_OVERLAY) and normalized == previous_pinner:
+                edits[repo, file] = arm64_pinner(existing)
+                continue
             if file == "BoardConfigCommon.mk":
                 normalized = normalized.replace("endif\n\nifneq ($(wildcard vendor/corvette/",
                                                 "endif\nifneq ($(wildcard vendor/corvette/")

@@ -103,7 +103,7 @@ def build(top, dest):
         target.parent.mkdir(parents=True, exist_ok=True)
         git(top / repo, "clone", "--no-checkout", "--depth=3", (top / repo).as_uri(), str(target))
         git(target, "checkout", "--detach", ONEPLUS[repo])
-    corvette_dts.patch(dest)
+    corvette_dts.patch(dest, thermal_trial=True)
     kernel = dest / KERNEL
     verify_patch(kernel)
     policy = top / "system/sepolicy"

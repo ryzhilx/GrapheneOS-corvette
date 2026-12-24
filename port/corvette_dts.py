@@ -1,10 +1,10 @@
+import argparse
 from pathlib import Path
 import subprocess
-import sys
 from sources import BASE, ONEPLUS, without_legacy_comments
 
 
-def patch(top):
+def patch(top, *, thermal_trial=False):
     repo = "kernel/oneplus/sm8650-devicetrees"
     src = top / repo
     name = "oplus/corvette-23814-pineapple-overlay.dts"
@@ -15,16 +15,34 @@ def patch(top):
     anchor = "    oplus,project-id = <23814>;"
     if original.count(anchor) != 1:
         raise ValueError("Unexpected project")
-    text = original.replace(anchor, """    qcom,msm-id = <557 0x10000>, <577 0x10000>, <557 0x20000>, <577 0x20000>;
+    previous = original.replace(anchor, """    qcom,msm-id = <557 0x10000>, <577 0x10000>, <557 0x20000>, <577 0x20000>;
 """ + anchor)
+    trial = previous.rstrip() + """
+
+&pmk8550_vadc {
+	usb_con_therm_adc {
+		qcom,adc-tm-type = <0>;
+	};
+	pm8550b_batt_therm {
+		qcom,adc-tm-type = <0>;
+	};
+};
+"""
+    text = trial if thermal_trial else previous
     file = src / name
-    if without_legacy_comments(file.read_text()) == text:
+    current = file.read_text()
+    clean = without_legacy_comments(current)
+    if clean == text:
         return
-    if file.read_text() != original:
+    if clean not in (original, previous, trial):
         raise ValueError("Existing changes in " + name)
-    file.write_text(text)
-    print("Configured both Pineapple revisions for project 23814")
+    file.write_text(current.replace(clean, text))
+    print("Configured Pineapple revisions for project 23814, thermal trial:", thermal_trial)
 
 
 if __name__ == "__main__":
-    patch(Path(sys.argv[1]).resolve())
+    parser = argparse.ArgumentParser()
+    parser.add_argument("top", type=Path)
+    parser.add_argument("--thermal-trial", action="store_true")
+    args = parser.parse_args()
+    patch(args.top.resolve(), thermal_trial=args.thermal_trial)

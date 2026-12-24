@@ -28,7 +28,8 @@ def check(top, dest):
     subprocess.run([tools / "check_ota_package_signature", key, archive], check=True)
     with zipfile.ZipFile(archive) as z:
         meta = dict(x.split("=", 1) for x in z.read("META-INF/com/android/metadata").decode().splitlines())
-        if meta["pre-device"] != "corvette" or meta["ota-type"] != "AB":
+        if (meta["pre-device"] != "OP5D06L1" or meta["ota-type"] != "AB"
+                or not meta["post-build"].startswith("OnePlus/PJX110/OP5D06L1:16/")):
             raise ValueError("Check fallback device")
         offset, = [int(x.split(":")[1]) for x in meta["ota-property-files"].split(",")
                    if x.startswith("payload.bin:")]

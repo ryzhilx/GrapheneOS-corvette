@@ -7,6 +7,90 @@ import xml.etree.ElementTree as ET
 from sources import BASE, without_legacy_comments
 
 
+def camera_receiver(code):
+    if hashlib.sha256(code.encode()).hexdigest() != "86c12786a168c20aa3acf95a0eadc430ea5718dc4d9dd01a022fd93de709359e":
+        raise ValueError("Check CameraServiceProxy receiver lifecycle")
+    start = code.index("    @VisibleForTesting\n    void updateBroadcastReceiver(")
+    end = code.index("\n    }\n", start)
+    return code[:start] + """    @Nullable private Context mProfileReceiverContext;
+
+    @VisibleForTesting
+    synchronized void updateBroadcastReceiver(@Nullable TargetUser from, TargetUser to) {
+        int userId = to.getUserIdentifier();
+        if (mProfileReceiverContext != null) {
+            if (mProfileReceiverContext.getUserId() == userId) {
+                return;
+            }
+            mProfileReceiverContext.unregisterReceiver(mIntentReceiver);
+            mProfileReceiverContext = null;
+        }
+        if (userId == UserHandle.USER_SYSTEM) {
+            return;
+        }
+        IntentFilter filter = new IntentFilter();
+        filter.addAction(Intent.ACTION_MANAGED_PROFILE_ADDED);
+        filter.addAction(Intent.ACTION_MANAGED_PROFILE_REMOVED);
+        Context context = mContext.createContextAsUser(to.getUserHandle(), 0);
+        context.registerReceiver(mIntentReceiver, filter);
+        mProfileReceiverContext = context;""" + code[end:]
+
+
+def camera_receiver_test(code):
+    if hashlib.sha256(code.encode()).hexdigest() != "4f6aa522763247df5ea820bd4b139ec453d5c03e54ab56e0d930e4d7fa808147":
+        raise ValueError("Check CameraServiceProxyTest receiver lifecycle")
+    anchor = "        Context contextFrom = mockCreateContextAsUser(from);\n"
+    code = code.replace(anchor, anchor + """        mProxy.updateBroadcastReceiver(null, from);
+        mockCreateContextAsUser(from);
+""")
+    anchor = "        verifyContextUnregistered(contextFrom, receiver);\n"
+    return code.replace(anchor, anchor + """        mProxy.updateBroadcastReceiver(to, to);
+        verifyIntentFilterRegisteredAndGetReceiver(contextTo);
+        TargetUser system = newTargetUser(UserHandle.USER_SYSTEM);
+        Context systemContext = mockCreateContextAsUser(system);
+        mProxy.updateBroadcastReceiver(to, system);
+        verifyContextUnregistered(contextTo, receiver);
+        org.mockito.Mockito.verifyNoInteractions(systemContext);
+""").replace("        Context mockContext = mock(Context.class);", """        Context mockContext = mock(Context.class);
+        doReturn(user.getIdentifier()).when(mockContext).getUserId();""")
+
+
+def battery_current(code):
+    anchor = "    if (!android::base::ParseInt(buf, &value)) return base::ErrnoError();\n"
+    if code.count(anchor) != 1 or code.count('"%s/%s/current_now"') != 1:
+        raise ValueError("Check BatteryMonitor current input")
+    return code.replace(anchor, anchor + """    if (path == POWER_SUPPLY_SYSFS_PATH "/battery/current_now") {
+        char device[PROPERTY_VALUE_MAX];
+        property_get("ro.product.vendor.device", device, "");
+        if (!strcmp(device, "corvette")) {
+            if (__builtin_mul_overflow(value, -1000, &value)) {
+                errno = ERANGE;
+                return base::ErrnoError();
+            }
+        }
+    }
+""")
+
+
+def le_audio_frames(code):
+    if hashlib.sha256(code.encode()).hexdigest() != "67875e4732646be4ab02d60ae3ad627ae34efb2b8ca33b3ce675f0dad18a730b":
+        raise ValueError("Check Bluetooth LC3 capability conversion")
+    anchor = "static std::unordered_map<AudioLocation, uint32_t> audio_location_map"
+    check = "octets_per_frame_map.find(octets_per_frame) == octets_per_frame_map.end()"
+    if code.count(anchor) != 1 or code.count(check) != 2 or code.count("octets_per_frame_map[octets_per_frame]") != 2:
+        raise ValueError("Check Bluetooth LC3 frame sizes")
+    code = code.replace(anchor, """static bool supported_lc3_frame(int32_t hz, int32_t us, int32_t octets) {
+  if (octets_per_frame_map.find(octets) != octets_per_frame_map.end()) return true;
+  if (hz == 24000) return us == 7500 && octets == 45;
+  if (hz != 48000) return false;
+  return (us == 7500 && (octets == 75 || octets == 90 || octets == 117)) ||
+         (us == 10000 && octets == 155);
+}
+
+""" + anchor)
+    return code.replace(check, "!supported_lc3_frame(sample_rate_hz, frame_duration_us, octets_per_frame)").replace(
+        "octets_per_frame_map[octets_per_frame]", "static_cast<uint16_t>(octets_per_frame)")
+
+
 def apply(top):
     pins = {p.get("path"): p.get("revision") for p in
             ET.parse(Path(__file__).with_name("corvette.xml")).findall("project")}
@@ -19,6 +103,7 @@ def apply(top):
     pins["frameworks/base"] = "7bd69b2386513c122654246ce47ee84a3b73f0c0"
     pins["system/update_engine"] = "add1da47c5d14686d90a5576382ddfaf54289c40"
     pins["system/core"] = "d60ff1510b60750246f34d384f7bf184a3fcb34f"
+    pins["packages/modules/Bluetooth"] = "5d63092a4ef9d163932a751f055192b1bf355272"
 
     def source(repo, name="Android.bp"):
         cmd = ["git", "-C", top / repo]
@@ -48,6 +133,18 @@ def apply(top):
     }
 
 """ + scan)
+    previous[top / "system/core" / monitor] = [changes[top / "system/core" / monitor]]
+    changes[top / "system/core" / monitor] = battery_current(changes[top / "system/core" / monitor])
+    bt = "packages/modules/Bluetooth"
+    le_audio = "system/audio_hal_interface/aidl/le_audio_software_aidl.cc"
+    changes[top / bt / le_audio] = le_audio_frames(source(bt, le_audio))
+
+    for path, transform in (
+        ("services/core/java/com/android/server/camera/CameraServiceProxy.java", camera_receiver),
+        ("services/tests/mockingservicestests/src/com/android/server/camera/CameraServiceProxyTest.java",
+         camera_receiver_test),
+    ):
+        changes[top / "frameworks/base" / path] = transform(source("frameworks/base", path))
 
     brightness = ("packages/SettingsLib/DisplayUtils/src/com/android/settingslib/"
                   "display/BrightnessUtils.java")

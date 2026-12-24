@@ -36,7 +36,7 @@ python3 -B "$here/sources.py" local .repo/local_manifests/corvette.xml
 repo sync -c -j"${SYNC_JOBS:-4}" --no-tags --no-clone-bundle --fail-fast --retry-fetches=3
 python3 -B "$here/check_checkout.py" "$top" "$top/.repo/pjx110-checkout.json"
 python3 -B "$here/prepare.py" "$top"
-python3 -B "$here/corvette_dts.py" "$top"
+python3 -B "$here/corvette_dts.py" "$top" --thermal-trial
 dump=$(mktemp -d "$top/.repo/pjx110.XXXXXXXX")
 tar --no-same-owner -xf "$donor/pjx110.tar" -C "$dump"
 bash "$here/vendor.sh" "$top" "$dump"
