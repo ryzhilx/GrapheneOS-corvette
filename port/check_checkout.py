@@ -1,5 +1,6 @@
 import json
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
@@ -20,7 +21,8 @@ def check(top):
         raise ValueError("Local manifest differs from the port")
     projects = base.findall("project") + ET.parse(local).findall("project")
     pins = {p.get("path", p.get("name")): p.get("revision") for p in projects}
-    paths = subprocess.check_output([Path.home() / ".local/bin/repo", "list", "-p"], cwd=top, text=True)
+    repo = shutil.which("repo") or str(Path.home() / ".local/bin/repo")
+    paths = subprocess.check_output([repo, "list", "-p"], cwd=top, text=True)
     if len(pins) != len(projects) or set(pins) != set(paths.splitlines()):
         raise ValueError("Checkout paths do not match manifests")
     for path, sha in pins.items():

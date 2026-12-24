@@ -30,7 +30,9 @@ INPUT_ZIP = TOP / ".repo/pjx110-release-user-input.zip"
 SIGNED_ZIP = TOP / ".repo/pjx110-release-user-signed.zip"
 SIGNED_TREE = TOP / ".repo/pjx110-release-user-signed"
 RELEASE_NAME_PREFIX = "GrapheneOS-corvette-PJX110-17-RELEASE-"
-CAMERA_APK = "0de607c73ec24e3c9fcf1f29efb713323f4c3236037ba3976ca06f2c30d8b0c7"
+CAMERA_PACKAGE = "app.grapheneos.camera"
+CAMERA_VERSION = "99-corvette"
+CAMERA_VERSION_CODE = "99"
 DTBO_THERMAL = "29eb404fb1f8080135203082285f0c8b9fef592a792e9e35cfbb67ce7d9760d8"
 DTBO_BYTES = 1851392
 HEALTH_SHA256 = "e74d6756e5cbb281678d7b9b00b74bc85e13550ab22598cf1754b373f8c75233"
@@ -156,6 +158,47 @@ def avbtool(top):
 
 def run_avb(top, *args):
     subprocess.run(avbtool(top) + [str(a) for a in args], check=True)
+
+
+def keytool():
+    return os.environ.get("KEYTOOL") or shutil.which("keytool") or \
+        "/usr/lib/jvm/java-17-openjdk-amd64/bin/keytool"
+
+
+def apksigner():
+    return os.environ.get("APKSIGNER") or shutil.which("apksigner") or str(
+        Path(os.environ.get("ANDROID_SDK_ROOT", Path.home() / "android-sdk"))
+        / "build-tools/37.0.0/apksigner")
+
+
+def signer_digests(tool, apk):
+    out = subprocess.check_output([tool, "verify", "--print-certs", str(apk)],
+                                  text=True, stderr=subprocess.STDOUT)
+    return {s.lower() for s in re.findall(
+        r"^.*?Signer(?: #\d+)?:?(?: \(minSdkVersion=\d+, maxSdkVersion=\d+\))?"
+        r" certificate SHA-256 digest: ([0-9a-f]{64})$", out, re.M | re.I)}
+
+
+def camera_certificate(keys):
+    cert = subprocess.check_output([
+        keytool(), "-exportcert", "-keystore", str(keys / "camera-release.p12"),
+        "-storetype", "PKCS12", "-alias", "corvette-camera",
+        "-storepass:file", str(keys / "camera-release.pass")])
+    return hashlib.sha256(cert).hexdigest()
+
+
+def verify_camera(top, keys, path):
+    tools = top / "out/host/linux-x86/bin"
+    if not path.is_file():
+        raise ValueError("Missing camera APK")
+    badging = subprocess.check_output(
+        [str(tools / "aapt2"), "dump", "badging", str(path)], text=True)
+    m = re.search(r"^package: name='([^']+)' versionCode='([^']+)' versionName='([^']+)'",
+                  badging, re.M)
+    if not m or m.groups() != (CAMERA_PACKAGE, CAMERA_VERSION_CODE, CAMERA_VERSION):
+        raise ValueError("Camera APK is not the corvette release build")
+    if signer_digests(apksigner(), path) != {camera_certificate(keys)}:
+        raise ValueError("Camera APK is not signed with the release key")
 
 
 def read_props(text):
@@ -415,9 +458,7 @@ def prepare(top, keys, archive):
     for rel in SYSTEMUI_FILES:
         if not (original / rel).is_file() or digest(original / rel) != digest(root / "system_ext" / rel.removeprefix("SYSTEM_EXT/")):
             raise ValueError("User target-files do not contain current SystemUI: " + rel)
-    cam = original / "PRODUCT/app/Camera/Camera.apk"
-    if not cam.is_file() or digest(cam) != CAMERA_APK:
-        raise ValueError("Camera APK is not the release-key build")
+    verify_camera(top, keys, original / "PRODUCT/app/Camera/Camera.apk")
     init_rc = (original / "ODM/etc/init/init.oplus.rc").read_text(errors="replace")
     odm_rc = (original / "ODM/etc/init/hw/init.oplus.display.rc").read_text(errors="replace")
     if init_rc.count("chmod 0000 /sys/kernel/oplus_display/hbm") < 2 or \
@@ -626,7 +667,9 @@ def verify_signed(top, keys, full=True):
         with zipfile.ZipFile(p) as z:
             if not check_otacerts(z, "releasekey.x509.pem", (keys / "releasekey.x509.pem").read_bytes()):
                 raise ValueError("Bad OTA certs: " + rel)
-    if digest(SIGNED_TREE / "PRODUCT/app/Camera/Camera.apk") != CAMERA_APK:
+    camera_rel = Path("PRODUCT/app/Camera/Camera.apk")
+    verify_camera(top, keys, TREE / camera_rel)
+    if digest(SIGNED_TREE / camera_rel) != digest(TREE / camera_rel):
         raise ValueError("Camera changed during signing")
     if not full:
         print("Signed target-files structural checks passed; fingerprint:", fp, flush=True)
@@ -649,16 +692,9 @@ def verify_signed(top, keys, full=True):
     apks = [p for p in SIGNED_TREE.rglob("*.apk") if not p.is_symlink() and p.is_file()]
     if not sources or sources != {p.relative_to(SIGNED_TREE) for p in apks}:
         raise ValueError("APK inventory changed")
-    apksigner = os.environ.get("APKSIGNER") or shutil.which("apksigner") or str(
-        Path(os.environ.get("ANDROID_SDK_ROOT", Path.home() / "android-sdk"))
-        / "build-tools/37.0.0/apksigner")
+    apksigner_bin = apksigner()
     def check_signature(p, expected):
-        out = subprocess.check_output([apksigner, "verify", "--print-certs", str(p)],
-                                      text=True, stderr=subprocess.STDOUT)
-        fingerprints = re.findall(
-            r"^.*?Signer(?: #\d+)?:?(?: \(minSdkVersion=\d+, maxSdkVersion=\d+\))?"
-            r" certificate SHA-256 digest: ([0-9a-f]{64})$", out, re.M | re.I)
-        if {s.lower() for s in fingerprints} != {expected}:
+        if signer_digests(apksigner_bin, p) != {expected.lower()}:
             raise ValueError("APK signature mismatch: " + str(p.relative_to(SIGNED_TREE)))
     def check_apk(p):
         cert = apk_expect[p.name]
@@ -669,11 +705,7 @@ def verify_signed(top, keys, full=True):
         check_signature(p, key_digests[cert])
     with concurrent.futures.ThreadPoolExecutor(16) as pool:
         list(pool.map(check_apk, apks))
-    camera_cert = subprocess.check_output([
-        "keytool", "-exportcert", "-keystore", str(keys / "camera-release.p12"),
-        "-storetype", "PKCS12", "-alias", "corvette-camera",
-        "-storepass:file", str(keys / "camera-release.pass")])
-    check_signature(SIGNED_TREE / "PRODUCT/app/Camera/Camera.apk", hashlib.sha256(camera_cert).hexdigest())
+    check_signature(SIGNED_TREE / camera_rel, camera_certificate(keys))
     expected_apex = {}
     for line in (SIGNED_TREE / "META/apexkeys.txt").read_text().splitlines():
         m = re.search(r'name="([^"]+\.apex)"', line)

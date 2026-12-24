@@ -109,6 +109,20 @@ def main():
         }
         print("APEX key:", apex, flush=True)
 
+    kernel_pem = out / "kernel_modules.pem"
+    kernel_cert = out / "kernel_modules.crt"
+    run([args.openssl, "req", "-new", "-x509", "-newkey", "rsa:4096", "-nodes",
+         "-keyout", str(kernel_pem), "-out", str(kernel_cert),
+         "-days", "10000", "-sha256", "-subj", "/CN=PJX110-Kernel-Modules"])
+    kernel_pem.chmod(0o600)
+    kernel_pem.write_bytes(kernel_pem.read_bytes() + kernel_cert.read_bytes())
+    manifest["kernel_modules"] = {
+        "pem_sha256": sha256(kernel_pem),
+        "x509_sha256": sha256(kernel_cert),
+    }
+    kernel_cert.unlink()
+    print("Kernel module key: kernel_modules.pem", flush=True)
+
     password = secrets.token_urlsafe(24)
     camera_ks = out / "camera-release.p12"
     run([args.keytool, "-genkeypair", "-keystore", str(camera_ks), "-storetype", "PKCS12",

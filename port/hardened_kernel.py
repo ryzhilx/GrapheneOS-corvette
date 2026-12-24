@@ -9,6 +9,7 @@ import tempfile
 
 from sources import HERE, ONEPLUS
 import corvette_dts
+import dtbo
 
 PATCH = HERE / "grapheneos_flags.patch"
 FRAGMENT = HERE / "corvette_hardened.config"
@@ -94,10 +95,17 @@ def test_sources(mirrors, policy_repo):
         test_va(repo, kernel)
 
 
-def build(top, dest):
+def build(top, dest, donor=None):
     if sys.platform != "linux" or os.geteuid() == 0 or dest.is_relative_to(top):
         raise ValueError("Use a new independent native Linux directory as builder")
-    dest.mkdir()
+    donor = Path(donor or Path(os.environ.get("CORVETTE_WORK", Path.home() / "corvette-work")) / "donor").resolve()
+    if not (donor / "images/dtbo.img").is_file() or not (donor / "pjx110.json").is_file():
+        raise ValueError("Missing donor images/dtbo.img or pjx110.json: " + str(donor))
+    if dest.exists():
+        if not dest.is_dir() or any(dest.iterdir()):
+            raise ValueError("Use a new empty native Linux directory as builder")
+    else:
+        dest.mkdir()
     for repo in (KERNEL, KERNEL + "-modules", KERNEL + "-devicetrees"):
         target = dest / repo
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -144,9 +152,26 @@ def build(top, dest):
         raise ValueError("Incomplete or mismatched kernel modules")
     if b"grapheneos_flags\0" not in (out / "arch/arm64/boot/Image").read_bytes():
         raise ValueError("Missing proc attribute in Image")
+    dtbo.build(dest, donor)
+    reports = dest / "reports/kernel"
+    reports.mkdir(parents=True, exist_ok=True)
+    for name, source in (("Image", out / "arch/arm64/boot/Image"), (".config", out / ".config"),
+                         ("abi-all.json", out / "abi-all.json")):
+        link = reports / name
+        if link.is_symlink() or link.exists():
+            link.unlink()
+        link.symlink_to(source)
     print("Standalone kernel verified:", abi["release"], report)
 
 
 if __name__ == "__main__":
-    mode, first, second = sys.argv[1:]
-    {"test": test_sources, "build": build}[mode](Path(first).resolve(), Path(second).resolve())
+    if sys.argv[1] == "build":
+        if len(sys.argv) not in (4, 5):
+            raise SystemExit("Use python3 -B port/hardened_kernel.py build TOP DEST [DONOR]")
+        build(Path(sys.argv[2]).resolve(), Path(sys.argv[3]).resolve(),
+              Path(sys.argv[4]).resolve() if len(sys.argv) == 5 else None)
+    else:
+        mode, first, second = sys.argv[1:]
+        if mode != "test":
+            raise SystemExit("Unknown mode: " + mode)
+        test_sources(Path(first).resolve(), Path(second).resolve())
