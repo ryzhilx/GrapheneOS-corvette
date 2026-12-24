@@ -11,13 +11,13 @@
 Для сборки нужны `donor/pjx110.tar` и `donor/pjx110.json` в рабочем каталоге. Их создаёт [donor.py](port/donor.py) в Windows из `donor/payload.bin`, образов `donor/images/` и деревьев устройств в `sources/`. В архив уже входит `liboemcrypto.so`.
 
 1. Клонировать репозиторий со всеми ветками (`git clone` без `--depth` и `--single-branch`). Из корня ветки `main` выполнить `bash port/linux.sh ~/pjx110 "$CORVETTE_WORK/donor"`. Скрипт возьмёт исходники устройства и ядра из шести веток по [манифесту](port/corvette.xml).
-2. [Собрать ядро VA48](port/hardened_kernel.py), [подготовить модули](port/stage_modules.py) и [добавить их в дерево Android](port/kernel_inputs.py).
+2. [Собрать ядро VA48 и thermal DTBO](port/hardened_kernel.py), [подготовить модули](port/stage_modules.py) и [добавить их в дерево Android](port/kernel_inputs.py).
 3. [Собрать камеру](port/graphene-camera/build.sh) с релизным ключом и разместить ключи AVB в `~/pjx110/vendor/corvette/release-keys`.
 
 <details>
 <summary>Повторная сборка подписанного OTA</summary>
 
-Запускайте из корня репозитория в Bash. Команды используют готовое ядро VA48 и ключи из `~/corvette-release-keys`.
+Запускайте из корня репозитория в Bash. Команды используют готовое ядро VA48 с thermal DTBO и ключи из `~/corvette-release-keys`.
 
 ```bash
 set -e

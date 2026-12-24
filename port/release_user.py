@@ -31,6 +31,10 @@ SIGNED_ZIP = TOP / ".repo/pjx110-release-user-signed.zip"
 SIGNED_TREE = TOP / ".repo/pjx110-release-user-signed"
 RELEASE_NAME_PREFIX = "GrapheneOS-corvette-PJX110-17-RELEASE-"
 CAMERA_APK = "0de607c73ec24e3c9fcf1f29efb713323f4c3236037ba3976ca06f2c30d8b0c7"
+DTBO_THERMAL = "29eb404fb1f8080135203082285f0c8b9fef592a792e9e35cfbb67ce7d9760d8"
+DTBO_BYTES = 1851392
+HEALTH_SHA256 = "e74d6756e5cbb281678d7b9b00b74bc85e13550ab22598cf1754b373f8c75233"
+BT_JNI_SHA256 = "c78c21d63959fc0722f3c5c11e87336abfddd6ff7b7fd14afd99fea746b2f22a"
 SYSTEMUI_OLD = "0952062075133c814dd53b157d0c566cbe14a3e71203d56444a61b791fa93094"
 AVB_KEYS = {
     "boot": "avb_boot.pem",
@@ -339,6 +343,59 @@ def verify_kernel(tree):
     return version
 
 
+def verify_release_fixes(tree, tools):
+    with (tree / "IMAGES/dtbo.img").open("rb") as f:
+        if hashlib.sha256(f.read(DTBO_BYTES)).hexdigest() != DTBO_THERMAL:
+            raise ValueError("DTBO is not the verified thermal build")
+    if digest(tree / "VENDOR/bin/hw/android.hardware.health-service.qti") != HEALTH_SHA256:
+        raise ValueError("BatteryMonitor current fix is missing")
+    with tempfile.TemporaryDirectory(dir=tree.parent) as tmp:
+        dest = Path(tmp) / "bt"
+        apex_apps.extract(tools, tree / "SYSTEM/apex/com.android.bt.apex", dest)
+        if digest(dest / "lib64/libbluetooth_jni.so") != BT_JNI_SHA256:
+            raise ValueError("Bluetooth LE Audio fix is missing")
+    with zipfile.ZipFile(tree / "SYSTEM/framework/services.jar") as z:
+        if not any(b"mProfileReceiverContext" in z.read(n)
+                   for n in z.namelist() if n.endswith(".dex")):
+            raise ValueError("CameraServiceProxy fix is missing")
+    ltpo = subprocess.check_output(
+        [str(tools / "aapt2"), "dump", "badging",
+         str(tree / "SYSTEM_EXT/priv-app/OplusLtpo/OplusLtpo.apk")], text=True)
+    if "versionCode='2'" not in ltpo or "versionName='1.0.1'" not in ltpo:
+        raise ValueError("OplusLtpo per-user fix is missing")
+    resources = subprocess.check_output(
+        [str(tools / "aapt2"), "dump", "resources",
+         str(tree / "ODM/overlay/OPlusFrameworksResCommon.apk")], text=True)
+    if "/system/lib/" in resources or "/vendor/lib/" in resources:
+        raise ValueError("PinnerService 32-bit entries are still present")
+
+
+def verify_source_fixes(top):
+    required = {
+        "system/core/healthd/BatteryMonitor.cpp": (
+            'POWER_SUPPLY_SYSFS_PATH "/battery/current_now"',
+            "__builtin_mul_overflow(value, -1000, &value)"),
+        "packages/modules/Bluetooth/system/audio_hal_interface/aidl/le_audio_software_aidl.cc":
+            ("supported_lc3_frame",),
+        "frameworks/base/services/core/java/com/android/server/camera/CameraServiceProxy.java":
+            ("mProfileReceiverContext",),
+        "hardware/oplus/ltpo/src/com/crdroid/ltpo/oplus/LtpoSwitchProvider.kt":
+            ("UserHandle.getAppId(Binder.getCallingUid())",),
+    }
+    for rel, needles in required.items():
+        text = (top / rel).read_text(encoding="utf8")
+        if any(needle not in text for needle in needles):
+            raise ValueError("Missing source fix: " + rel)
+    pinner = (top / "device/oneplus/sm8650-common/overlay/OPlusFrameworksResCommon/res/"
+                     "values/config.xml").read_text(encoding="utf8")
+    if "config_defaultPinnerServiceFiles" not in pinner or "/system/lib/" in pinner or "/vendor/lib/" in pinner:
+        raise ValueError("Missing PinnerService source fix")
+    dts = (top / "kernel/oneplus/sm8650-devicetrees/oplus/"
+                  "corvette-23814-pineapple-overlay.dts").read_text(encoding="utf8")
+    if "qcom,msm-id" not in dts or dts.count("qcom,adc-tm-type = <0>;") < 2:
+        raise ValueError("Missing thermal DTBO source fix")
+
+
 def prepare(top, keys, archive):
     root = top / "out/target/product/corvette"
     original = root / "obj/PACKAGING/target_files_intermediates/pjx110-target_files"
@@ -347,7 +404,9 @@ def prepare(top, keys, archive):
         raise FileExistsError(TREE)
     if not original.is_dir():
         raise ValueError("Run the full user otapackage first")
+    verify_source_fixes(top)
     verify_kernel(original)
+    verify_release_fixes(original, tools)
     props = read_props((original / "SYSTEM/build.prop").read_text())
     if (props.get("ro.build.type") != "user" or props.get("ro.build.tags") != "test-keys"
             or ":user/test-keys" not in props.get("ro.system.build.fingerprint", "")):
@@ -538,6 +597,7 @@ def verify_signed(top, keys, full=True):
     if not SIGNED_TREE.is_dir():
         extract_zip(SIGNED_ZIP, SIGNED_TREE)
     kernel_version = verify_kernel(SIGNED_TREE)
+    verify_release_fixes(SIGNED_TREE, tools)
     props = read_props((SIGNED_TREE / "SYSTEM/build.prop").read_text())
     fp = props.get("ro.system.build.fingerprint", "")
     if (props.get("ro.build.type") != "user" or props.get("ro.build.tags") != "release-keys"

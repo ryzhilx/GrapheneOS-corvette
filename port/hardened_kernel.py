@@ -134,7 +134,7 @@ def build(top, dest):
                 'CONFIG_LOCALVERSION="-corvette-va48"', key_config, "CONFIG_MODULE_SIG_SHA256=y"}
     if required - lines:
         raise ValueError(required - lines)
-    for target in ("Image", "modules"):
+    for target in ("Image", "modules", "dtbs"):
         run("bash", HERE / "kernel.sh", dest, target)
     run(sys.executable, "-B", HERE / "ext_modules.py", dest)
     report = out / "abi-all.json"

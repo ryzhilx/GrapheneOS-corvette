@@ -7,6 +7,8 @@ import subprocess
 import sys
 import tempfile
 
+DTBO_THERMAL = "29eb404fb1f8080135203082285f0c8b9fef592a792e9e35cfbb67ce7d9760d8"
+
 
 def digest(path):
     with path.open("rb") as f:
@@ -57,8 +59,8 @@ def publish(top, build, reports):
     if digest(image) != digest(reports / "kernel/Image") or digest(out / ".config") != digest(reports / "kernel/.config"):
         raise ValueError("Kernel changed")
     dtbo = reports / "dtbo.unsigned.bin"
-    if digest(dtbo) != dt["unsigned_table"]["sha256"]:
-        raise ValueError("Unexpected DTBO")
+    if digest(dtbo) != dt["unsigned_table"]["sha256"] or digest(dtbo) != DTBO_THERMAL:
+        raise ValueError("Expected verified thermal DTBO")
     selected = Path(staged["stage"])
     load = {k: set(v["load"]) for k, v in abi["partitions"].items()}
     if any(v["missing"] for v in abi["partitions"].values()) or not load["vendor_boot"] <= load["recovery"]:
