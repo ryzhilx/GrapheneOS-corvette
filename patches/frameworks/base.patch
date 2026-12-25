@@ -1,0 +1,263 @@
+Base: 7bd69b2386513c122654246ce47ee84a3b73f0c0
+
+diff --git a/packages/SettingsLib/DisplayUtils/src/com/android/settingslib/display/BrightnessUtils.java b/packages/SettingsLib/DisplayUtils/src/com/android/settingslib/display/BrightnessUtils.java
+index 66ed10433459d6c981c6d2098de5d055b0ef617b..9608238658143e5b529eb50a60b74300fd642ef0 100644
+--- a/packages/SettingsLib/DisplayUtils/src/com/android/settingslib/display/BrightnessUtils.java
++++ b/packages/SettingsLib/DisplayUtils/src/com/android/settingslib/display/BrightnessUtils.java
+@@ -53,6 +53,9 @@ public class BrightnessUtils {
+      * @return The corresponding setting value.
+      */
+     public static final int convertGammaToLinear(int val, int min, int max) {
++        if ("corvette".equals(android.os.Build.DEVICE)) {
++            return Math.round(convertGammaToLinearFloat(val, min, max));
++        }
+         final float normalizedVal = MathUtils.norm(GAMMA_SPACE_MIN, GAMMA_SPACE_MAX, val);
+         final float ret;
+         if (normalizedVal <= R) {
+@@ -76,6 +79,11 @@ public class BrightnessUtils {
+      * @return The corresponding setting value.
+      */
+     public static final float convertGammaToLinearFloat(int val, float min, float max) {
++        if ("corvette".equals(android.os.Build.DEVICE)) {
++            float x = MathUtils.constrain(val, GAMMA_SPACE_MIN, GAMMA_SPACE_MAX)
++                    / (float) GAMMA_SPACE_MAX;
++            return MathUtils.lerp(min, max, x * x);
++        }
+         final float normalizedVal = MathUtils.norm(GAMMA_SPACE_MIN, GAMMA_SPACE_MAX, val);
+         final float ret;
+         if (normalizedVal <= R) {
+@@ -128,6 +136,11 @@ public class BrightnessUtils {
+      * @return The corresponding slider value
+      */
+     public static final int convertLinearToGammaFloat(float val, float min, float max) {
++        if ("corvette".equals(android.os.Build.DEVICE)) {
++            if (max <= min) return GAMMA_SPACE_MIN;
++            float x = MathUtils.constrain(MathUtils.norm(min, max, val), 0f, 1f);
++            return Math.round(GAMMA_SPACE_MAX * MathUtils.sqrt(x));
++        }
+         // For some reason, HLG normalizes to the range [0, 12] rather than [0, 1]
+         final float normalizedVal = MathUtils.norm(min, max, val) * 12;
+         final float ret;
+diff --git a/packages/SystemUI/pods/auth/biometrics/fingerprint/udfps/src/main/controller/PhoneUdfpsController.java b/packages/SystemUI/pods/auth/biometrics/fingerprint/udfps/src/main/controller/PhoneUdfpsController.java
+index 41da74d421fb5cd408c7de7579d8eb722c622184..cf50e5927f55203404360a5d1a83f6ea311975e0 100644
+--- a/packages/SystemUI/pods/auth/biometrics/fingerprint/udfps/src/main/controller/PhoneUdfpsController.java
++++ b/packages/SystemUI/pods/auth/biometrics/fingerprint/udfps/src/main/controller/PhoneUdfpsController.java
+@@ -951,7 +951,61 @@ public class PhoneUdfpsController implements UdfpsController {
+         mOrientationListener.disable();
+     }
+ 
++    private Runnable mRemoveCorvetteSpot;
++
++    private void showCorvetteSpot(View view) {
++        if (view == null || !view.isAttachedToWindow()) return;
++        if (mRemoveCorvetteSpot != null) mRemoveCorvetteSpot.run();
++        final Rect bounds = new Rect(mOverlayParams.getSensorBounds());
++        if (bounds.isEmpty()) return;
++        android.util.RotationUtils.rotateBounds(bounds,
++                mOverlayParams.getNaturalDisplayWidth(), mOverlayParams.getNaturalDisplayHeight(),
++                mOverlayParams.getRotation());
++        if (!(view instanceof android.widget.FrameLayout)) return;
++        final android.widget.FrameLayout parent = (android.widget.FrameLayout) view;
++        final android.view.SurfaceView spot = new android.view.SurfaceView(view.getContext());
++        final Runnable remove = () -> parent.removeView(spot);
++        mRemoveCorvetteSpot = () -> view.post(remove);
++        view.post(() -> {
++            if (!view.isAttachedToWindow()) return;
++            int[] origin = new int[2];
++            view.getLocationOnScreen(origin);
++            bounds.offset(-origin[0], -origin[1]);
++            spot.setZOrderOnTop(true);
++            spot.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
++            spot.getHolder().setFormat(android.graphics.PixelFormat.TRANSLUCENT);
++            spot.getHolder().addCallback(new android.view.SurfaceHolder.Callback() {
++                public void surfaceCreated(android.view.SurfaceHolder holder) {}
++                public void surfaceDestroyed(android.view.SurfaceHolder holder) {}
++                public void surfaceChanged(android.view.SurfaceHolder holder, int format,
++                        int width, int height) {
++                    android.graphics.Canvas c = holder.lockCanvas();
++                    if (c == null) return;
++                    try {
++                        c.drawColor(0, android.graphics.PorterDuff.Mode.CLEAR);
++                        android.graphics.Paint paint =
++                                new android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG);
++                        paint.setColor(0xffffffe6);
++                        c.drawOval(0, 0, width, height, paint);
++                    } finally {
++                        holder.unlockCanvasAndPost(c);
++                    }
++                }
++            });
++            android.widget.FrameLayout.LayoutParams lp = new android.widget.FrameLayout.LayoutParams(
++                    bounds.width(), bounds.height(), android.view.Gravity.TOP | android.view.Gravity.LEFT);
++            lp.leftMargin = bounds.left;
++            lp.topMargin = bounds.top;
++            parent.addView(spot, lp);
++            view.postDelayed(remove, 2000);
++        });
++    }
++
+     private void unconfigureDisplay() {
++        if (mRemoveCorvetteSpot != null) {
++            mRemoveCorvetteSpot.run();
++            mRemoveCorvetteSpot = null;
++        }
+         if (!isOptical()) {
+             return;
+         }
+@@ -1159,6 +1213,9 @@ public class PhoneUdfpsController implements UdfpsController {
+ 
+             mDeviceEntryFaceAuthInteractor.onUdfpsSensorTouched();
+         }
++        if (!mOnFingerDown && isOptical() && "corvette".equals(Build.DEVICE)) {
++            showCorvetteSpot(mOverlay.getTouchOverlay());
++        }
+         mOnFingerDown = true;
+         mFingerprintManager.onPointerDown(requestId, mSensorProps.sensorId, pointerId, x, y,
+                 minor, major, orientation, time, gestureStart, isAod);
+diff --git a/services/core/java/com/android/server/camera/CameraServiceProxy.java b/services/core/java/com/android/server/camera/CameraServiceProxy.java
+index bf5e2ab861aa04862df32984fec48fac1c902daf..619a17c15ddd0c064eb4944b88ac47e2c571fa65 100644
+--- a/services/core/java/com/android/server/camera/CameraServiceProxy.java
++++ b/services/core/java/com/android/server/camera/CameraServiceProxy.java
+@@ -1280,30 +1280,27 @@ public class CameraServiceProxy extends SystemService
+         updateBroadcastReceiver(from, to);
+     }
+ 
+-    @VisibleForTesting
+-    void updateBroadcastReceiver(@Nullable TargetUser from, TargetUser to) {
+-        // TODO(b/442009819): optimize code below so it only registers the receiver when the to user
+-        // can have profiles
++    @Nullable private Context mProfileReceiverContext;
+ 
+-        //  mIntentReceiver is registered (on constructor) to only receive BCs sent to system user
+-        // (A.K.A. "user 0), but ACTION_MANAGED_PROFILE_* are sent to the parent of the profile,
+-        // which is not necessarily the system user.
++    @VisibleForTesting
++    synchronized void updateBroadcastReceiver(@Nullable TargetUser from, TargetUser to) {
++        int userId = to.getUserIdentifier();
++        if (mProfileReceiverContext != null) {
++            if (mProfileReceiverContext.getUserId() == userId) {
++                return;
++            }
++            mProfileReceiverContext.unregisterReceiver(mIntentReceiver);
++            mProfileReceiverContext = null;
++        }
++        if (userId == UserHandle.USER_SYSTEM) {
++            return;
++        }
+         IntentFilter filter = new IntentFilter();
+         filter.addAction(Intent.ACTION_MANAGED_PROFILE_ADDED);
+         filter.addAction(Intent.ACTION_MANAGED_PROFILE_REMOVED);
+-        var newContext = mContext.createContextAsUser(to.getUserHandle(), /* flags= */ 0);
+-        if (DEBUG) {
+-            Slogf.d(TAG, "Registering BC receiver on user %d", newContext.getUserId());
+-        }
+-        newContext.registerReceiver(mIntentReceiver, filter);
+-        if (from != null && from.getUserIdentifier() != UserHandle.USER_SYSTEM) {
+-            var prevContext = mContext.createContextAsUser(from.getUserHandle(),
+-                    /* flags= */ 0);
+-            if (DEBUG) {
+-                Slogf.d(TAG, "Unregistering BC receiver from user %d", prevContext.getUserId());
+-            }
+-            prevContext.unregisterReceiver(mIntentReceiver);
+-        }
++        Context context = mContext.createContextAsUser(to.getUserHandle(), 0);
++        context.registerReceiver(mIntentReceiver, filter);
++        mProfileReceiverContext = context;
+     }
+ 
+     /**
+diff --git a/services/core/java/com/android/server/policy/PhoneWindowManager.java b/services/core/java/com/android/server/policy/PhoneWindowManager.java
+index ff260052b1c2e52aabd50bf9062fac8b69dfcf11..aa3cb64436c92f689047f6a57bc1b9912f2b00ce 100644
+--- a/services/core/java/com/android/server/policy/PhoneWindowManager.java
++++ b/services/core/java/com/android/server/policy/PhoneWindowManager.java
+@@ -582,6 +582,30 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+     @GuardedBy("mLock")
+     boolean mSystemReady;
+     boolean mSystemBooted;
++
++    // PJX110: the Hall driver reports all three positions as Linux KEY_F3.
++    private void updateCorvetteSlider() {
++        try (FileReader state = new FileReader("/proc/tristatekey/tri_state")) {
++            final int mode;
++            switch (state.read()) {
++                case '1': mode = AudioManager.RINGER_MODE_SILENT; break;
++                case '2': mode = AudioManager.RINGER_MODE_VIBRATE; break;
++                case '3': mode = AudioManager.RINGER_MODE_NORMAL; break;
++                default: return;
++            }
++            if (state.read() != '\n') return;
++            AudioManager audio = mContext.getSystemService(AudioManager.class);
++            if (audio != null && audio.getRingerModeInternal() != mode) {
++                audio.setRingerModeInternal(mode);
++            }
++        } catch (IOException | RuntimeException e) {
++            Slog.w(TAG, "Cannot apply alert slider position", e);
++        }
++    }
++
++    private void scheduleCorvetteSlider() {
++        com.android.internal.os.BackgroundThread.getHandler().post(this::updateCorvetteSlider);
++    }
+     HdmiControl mHdmiControl;
+     IUiModeManager mUiModeManager;
+     int mUiMode;
+@@ -4534,6 +4558,18 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+                 (policyFlags & WindowManagerPolicyConstants.FLAG_INTERACTIVE) != 0;
+         final boolean canceled = event.isCanceled();
+         final boolean isInjected = (policyFlags & WindowManagerPolicyConstants.FLAG_INJECTED) != 0;
++
++        if (!isInjected && event.getKeyCode() == KeyEvent.KEYCODE_F3 && event.getScanCode() == 61
++                && "corvette".equals(android.os.Build.DEVICE)) {
++            final InputDevice slider = event.getDevice();
++            if (slider != null && !slider.isExternal() && !slider.isVirtual()
++                    && "oplus,hall_tri_state_key".equals(slider.getName())) {
++                if (event.getAction() == KeyEvent.ACTION_DOWN && !event.isCanceled()) {
++                    scheduleCorvetteSlider();
++                }
++                return 0;
++            }
++        }
+         if (DEBUG_INPUT) {
+             // If screen is off then we treat the case where the keyguard is open but hidden
+             // the same as if it were open and in front.
+@@ -6050,6 +6086,9 @@ public class PhoneWindowManager implements WindowManagerPolicy {
+             }
+         }
+         mSideFpsEventHandler.onFingerprintSensorReady();
++        if ("corvette".equals(android.os.Build.DEVICE)) {
++            scheduleCorvetteSlider();
++        }
+         startedWakingUp(
+                 Display.DEFAULT_DISPLAY_GROUP,
+                 PowerManager.WAKE_REASON_UNKNOWN,
+diff --git a/services/tests/mockingservicestests/src/com/android/server/camera/CameraServiceProxyTest.java b/services/tests/mockingservicestests/src/com/android/server/camera/CameraServiceProxyTest.java
+index 0bc64f149e4347571f785476561befb840c92381..0b09c8465a2227acdbd9da0cb3ed3685a794678d 100644
+--- a/services/tests/mockingservicestests/src/com/android/server/camera/CameraServiceProxyTest.java
++++ b/services/tests/mockingservicestests/src/com/android/server/camera/CameraServiceProxyTest.java
+@@ -124,16 +124,26 @@ public final class CameraServiceProxyTest {
+         TargetUser from = newTargetUser(108);
+         TargetUser to = newTargetUser(42);
+         Context contextFrom = mockCreateContextAsUser(from);
++        mProxy.updateBroadcastReceiver(null, from);
++        mockCreateContextAsUser(from);
+         Context contextTo = mockCreateContextAsUser(to);
+ 
+         mProxy.updateBroadcastReceiver(from, to);
+ 
+         var receiver = verifyIntentFilterRegisteredAndGetReceiver(contextTo);
+         verifyContextUnregistered(contextFrom, receiver);
++        mProxy.updateBroadcastReceiver(to, to);
++        verifyIntentFilterRegisteredAndGetReceiver(contextTo);
++        TargetUser system = newTargetUser(UserHandle.USER_SYSTEM);
++        Context systemContext = mockCreateContextAsUser(system);
++        mProxy.updateBroadcastReceiver(to, system);
++        verifyContextUnregistered(contextTo, receiver);
++        org.mockito.Mockito.verifyNoInteractions(systemContext);
+     }
+ 
+     private Context mockCreateContextAsUser(UserHandle user) {
+         Context mockContext = mock(Context.class);
++        doReturn(user.getIdentifier()).when(mockContext).getUserId();
+         Log.d(TAG, "mockCreateContextAsUser(" + user + "): returning " + mockContext + ")");
+ 
+         doReturn(mockContext).when(mSpiedContext).createContextAsUser(user, /* flags=*/ 0);

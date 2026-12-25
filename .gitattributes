@@ -1,5 +1,7 @@
 # Keep source files, patches and scripts in LF so they apply cleanly on Linux.
 * text=auto eol=lf
 *.patch text eol=lf
+# Unified diff context lines begin with a space, including blank lines.
+patches/**/*.patch -whitespace
 *.sh text eol=lf
 *.py text eol=lf

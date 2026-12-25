@@ -1,0 +1,53 @@
+Base: f6f7c323daa307675ff086048d2e5dcb4198c237
+
+diff --git a/composer/DisplayConfigAIDL.cpp b/composer/DisplayConfigAIDL.cpp
+index 8538afc56629ead4dc9f0934c0d47da52e8859be..1202f55383e7d1be61808d105b87cd26f2765f25 100644
+--- a/composer/DisplayConfigAIDL.cpp
++++ b/composer/DisplayConfigAIDL.cpp
+@@ -824,7 +824,7 @@ ScopedAStatus DisplayConfigAIDL::setCWBOutputBuffer(
+     disp_type = HWC_DISPLAY_EXTERNAL;
+   } else if (disp_id == UINT32(DisplayType::BUILTIN2)) {
+     dpy_index = hwc_session_->GetDisplayIndex(qdutils::DISPLAY_BUILTIN_2);
+-    disp_type = HWC_DISPLAY_BUILTIN_2;
++    disp_type = sdm::HWC_DISPLAY_BUILTIN_2;
+   } else {
+     ALOGE("%s: CWB is supported on primary or external display only at present.", __FUNCTION__);
+     return ScopedAStatus(AStatus_fromExceptionCode(EX_ILLEGAL_ARGUMENT));
+diff --git a/composer/cpuhint.h b/composer/cpuhint.h
+index 85c60c5c3d7c9c5d6a4610883c0dffc333b80d93..26e1b4022eb363ffa84a97efb385e71b14067b1f 100644
+--- a/composer/cpuhint.h
++++ b/composer/cpuhint.h
+@@ -37,6 +37,7 @@
+ #ifndef __CPUHINT_H__
+ #define __CPUHINT_H__
+ 
++#include <mutex>
+ #include <core/sdm_types.h>
+ #include <utils/sys.h>
+ #include <utils/Timers.h>
+diff --git a/composer/hwc_display.cpp b/composer/hwc_display.cpp
+index c42fb3e94b9c48f66b8400db7d06b4d852e42449..4678fd70bc91af1a5f9c2f7a684f43716622f57c 100644
+--- a/composer/hwc_display.cpp
++++ b/composer/hwc_display.cpp
+@@ -61,7 +61,7 @@
+ #endif
+ 
+ #ifdef OPLUS_FINGERPRINT_MASK
+-#include <UdfpsExtension.h>
++static constexpr char UDFPS_DIM_LAYER_NAME[] = "UdfpsDimLayer";
+ static constexpr char kUdfpsTouchedLayerName[] = "SurfaceView[UdfpsControllerOverlay]";
+ #endif
+ 
+diff --git a/services/config/src/device_impl.h b/services/config/src/device_impl.h
+index dd0e53644859344f6ce0a1463c1f7b30f9e2c06c..b4c190fe604e99139e38ab2981f87ba8c933e3fb 100644
+--- a/services/config/src/device_impl.h
++++ b/services/config/src/device_impl.h
+@@ -74,6 +74,8 @@
+ #include <utility>
+ #include <string>
+ #include <vector>
++#include <memory>
++#include <mutex>
+ #include <shared_mutex>
+ 
+ #include "opcode_types.h"

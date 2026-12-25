@@ -1,0 +1,28 @@
+Base: add1da47c5d14686d90a5576382ddfaf54289c40
+
+diff --git a/aosp/dynamic_partition_control_android.cc b/aosp/dynamic_partition_control_android.cc
+index 191f8577064eefdb39559d210dd7aa194ef3d213..cdb261b26e0487343848190677bd2a75342fccc9 100644
+--- a/aosp/dynamic_partition_control_android.cc
++++ b/aosp/dynamic_partition_control_android.cc
+@@ -1530,6 +1530,21 @@ bool DynamicPartitionControlAndroid::MapAllPartitions() {
+   if (!target_supports_snapshot_) {
+     return true;
+   }
++  if (IsRecovery() && recovery_fallback_to_direct_update_) {
++    if (GetSnapshotManager()->GetUpdateState() != UpdateState::None ||
++        mapped_devices_.empty()) {
++      LOG(ERROR) << "Unexpected direct recovery update state";
++      return false;
++    }
++    for (const auto& device : mapped_devices_) {
++      if (GetState(device) != DmDeviceState::ACTIVE) {
++        LOG(ERROR) << "Inactive direct recovery mapping: " << device;
++        return false;
++      }
++    }
++    LOG(INFO) << "Verified direct recovery mappings for postinstall";
++    return true;
++  }
+   return GetSnapshotManager()->MapAllSnapshots(kMapSnapshotTimeout);
+ }
+ 

@@ -1,0 +1,105 @@
+Base: f94b92825fe40b51ad03cc000abea3405ed148f4
+
+diff --git a/Android.bp b/Android.bp
+index 036cbecc03637135c89ba5ab4a424b5cbee03da4..e701345cd44aee53d310274d22650c5dbbc66826 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -343,24 +343,7 @@ cc_library {
+     system_ext_specific: true,
+ }
+ 
+-cc_library {
+-    name: "libgui_shim_vendor",
+-    defaults: ["libgui_shim_defaults"],
+-    shared_libs: ["libgui_vendor"],
+-    vendor: true,
+-}
+ 
+-cc_library_shared {
+-    name: "libgui_buffer_shim_vendor",
+-    defaults: ["libgui_shim_defaults"],
+-    srcs: ["libgui/BufferItemConsumer.cpp"],
+-    shared_libs: [
+-        "libgui_vendor",
+-        "libutils",
+-    ],
+-    compile_multilib: "64",
+-    vendor: true,
+-}
+ 
+ cc_prebuilt_library_shared {
+     name: "libhidlbase-v32",
+@@ -672,18 +655,6 @@ cc_library_shared {
+     vendor_available: true,
+ }
+ 
+-cc_library_shared {
+-    name: "libwfdservice_shim",
+-    shared_libs: [
+-        "android.media.audio.common.types-V5-cpp",
+-        "audioclient-types-aidl-cpp",
+-        "libaudioclient",
+-        "libaudiofoundation",
+-        "libutils",
+-    ],
+-    srcs: ["libwfdservice/libwfdservice_shim.cpp"],
+-    system_ext_specific: true,
+-}
+ 
+ cc_library {
+     name: "libip_checksum_shim",
+@@ -879,54 +850,7 @@ cc_prebuilt_library_shared {
+     compile_multilib: "both",
+ }
+ 
+-cc_prebuilt_library_shared {
+-    name: "libprotobuf-cpp-full-21.12-vendorcompat",
+-    stem: "libprotobuf-cpp-full-21.12",
+-    vendor: true,
+-    strip: {
+-        none: true,
+-    },
+-    shared_libs: [
+-        "libc++",
+-        "liblog",
+-        "libz",
+-    ],
+-    target: {
+-        android_arm: {
+-            srcs: ["libprotobuf/arm/libprotobuf-cpp-full-21.12.so"],
+-        },
+-        android_arm64: {
+-            srcs: select(soong_config_variable("lineageVarsPlugin", "TARGET_MAX_PAGE_SIZE_SUPPORTED"), {
+-                "16384": ["libprotobuf/arm64_16k/libprotobuf-cpp-full-21.12.so"],
+-                default: ["libprotobuf/arm64/libprotobuf-cpp-full-21.12.so"],
+-            }),
+-        },
+-    },
+-}
+ 
+-cc_prebuilt_library_shared {
+-    name: "libprotobuf-cpp-lite-21.12-vendorcompat",
+-    stem: "libprotobuf-cpp-lite-21.12",
+-    vendor: true,
+-    strip: {
+-        none: true,
+-    },
+-    shared_libs: [
+-        "libc++",
+-        "liblog",
+-    ],
+-    target: {
+-        android_arm: {
+-            srcs: ["libprotobuf/arm/libprotobuf-cpp-lite-21.12.so"],
+-        },
+-        android_arm64: {
+-            srcs: select(soong_config_variable("lineageVarsPlugin", "TARGET_MAX_PAGE_SIZE_SUPPORTED"), {
+-                "16384": ["libprotobuf/arm64_16k/libprotobuf-cpp-lite-21.12.so"],
+-                default: ["libprotobuf/arm64/libprotobuf-cpp-lite-21.12.so"],
+-            }),
+-        },
+-    },
+-}
+ 
+ cc_prebuilt_library_shared {
+     name: "libprotobuf-cpp-lite-21.12",

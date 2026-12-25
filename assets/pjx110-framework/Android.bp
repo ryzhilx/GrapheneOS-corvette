@@ -1,0 +1,8 @@
+java_library {
+    name: "oplus-fwk",
+    installable: true,
+    srcs: ["//hardware/oplus:pjx110-oplus-fwk-sources"],
+    aidl: {
+        include_dirs: ["hardware/oplus/oplus-fwk/src"],
+    },
+}

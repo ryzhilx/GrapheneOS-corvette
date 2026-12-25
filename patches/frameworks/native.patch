@@ -1,0 +1,47 @@
+Base: 29ef5bb0d8a1f4448e844c8b4940764d53138d66
+
+diff --git a/libs/android_runtime_lazy/Android.bp b/libs/android_runtime_lazy/Android.bp
+index b0caabb6916ceb6ec79d8d344598a2496cd5194f..6f03dbabb3bdb75a311478375877630460f69924 100644
+--- a/libs/android_runtime_lazy/Android.bp
++++ b/libs/android_runtime_lazy/Android.bp
+@@ -55,6 +55,7 @@ cc_library {
+     // Only static linking is permitted for LLNDK libraries to avoid loading libandroid_runtime directly.
+     visibility: [
+         ":__subpackages__",
++        "//vendor:__subpackages__",
+         "//frameworks/av/media/ndk",
+         "//frameworks/native/libs/binder/ndk",
+         // TODO(b/542401980) remove this and make the library "cc_library_static"
+diff --git a/libs/gui/Surface.cpp b/libs/gui/Surface.cpp
+index 4f972b529878eb112760e77b2ffb1f95608e6f15..4308d317bf89de7b1b43edf40257672c7cdabcd1 100644
+--- a/libs/gui/Surface.cpp
++++ b/libs/gui/Surface.cpp
+@@ -124,6 +124,10 @@ void Surface::ProducerDeathListenerProxy::binderDied(const wp<IBinder>&) {
+     }
+ }
+ 
++Surface::Surface(const sp<IGraphicBufferProducer>& bufferProducer, bool controlledByApp,
++                 const sp<IBinder>& surfaceControlHandle)
++      : Surface(bufferProducer, controlledByApp, surfaceControlHandle, std::nullopt) {}
++
+ Surface::Surface(const sp<IGraphicBufferProducer>& bufferProducer, bool controlledByApp,
+                  const sp<IBinder>& surfaceControlHandle,
+                  std::optional<IGraphicBufferProducer::SurfaceConfig> surfaceConfig)
+diff --git a/libs/gui/include/gui/Surface.h b/libs/gui/include/gui/Surface.h
+index f4417960c4b87c1b7da8c8a2387b9a0f6bbca000..da1932f5c2e29158deff5cd79fa71e0c1de5f428 100644
+--- a/libs/gui/include/gui/Surface.h
++++ b/libs/gui/include/gui/Surface.h
+@@ -200,8 +200,11 @@ public:
+      */
+     explicit Surface(
+             const sp<IGraphicBufferProducer>& bufferProducer, bool controlledByApp = false,
+-            const sp<IBinder>& surfaceControlHandle = nullptr,
+-            std::optional<IGraphicBufferProducer::SurfaceConfig> surfaceConfig = std::nullopt);
++            const sp<IBinder>& surfaceControlHandle = nullptr);
++    explicit Surface(
++            const sp<IGraphicBufferProducer>& bufferProducer, bool controlledByApp,
++            const sp<IBinder>& surfaceControlHandle,
++            std::optional<IGraphicBufferProducer::SurfaceConfig> surfaceConfig);
+ 
+     static sp<Surface> create(const sp<IGraphicBufferProducer>& bufferProducer,
+                               bool controlledByApp = false,

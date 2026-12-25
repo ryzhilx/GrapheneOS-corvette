@@ -1,0 +1,89 @@
+Base: 17defbdde35213d2fe2cb64815b128b0b690b10f
+
+diff --git a/power-libperfmgr/Android.bp b/power-libperfmgr/Android.bp
+index af0b3731703ff421266c24a05981072ade57164a..064a982cccfa5f19eae382c0632620bd85fee60f 100644
+--- a/power-libperfmgr/Android.bp
++++ b/power-libperfmgr/Android.bp
+@@ -4,81 +4,4 @@
+ // SPDX-License-Identifier: Apache-2.0
+ //
+ 
+-soong_namespace {
+-    imports: [
+-        "hardware/google/interfaces",
+-        "hardware/google/pixel/power-libperfmgr",
+-    ],
+-}
+-
+-cc_binary {
+-    name: "android.hardware.power-service.lineage-libperfmgr",
+-    defaults: ["android.hardware.power-ndk_shared"],
+-    relative_install_path: "hw",
+-    init_rc: ["aidl/android.hardware.power-service.lineage-libperfmgr.rc"],
+-    vintf_fragments: ["aidl/android.hardware.power-service.lineage.xml"],
+-    vendor: true,
+-    cflags: [
+-        "-Wno-unused-variable",
+-        "-Wno-unused-parameter",
+-        "-Wthread-safety",
+-    ],
+-    shared_libs: [
+-        "android.hardware.thermal@2.0",
+-        "android.hardware.thermal-V1-ndk",
+-        "libbase",
+-        "libbinder_ndk",
+-        "libcutils",
+-        "libdl",
+-        "liblog",
+-        "libperfmgr",
+-        "libprocessgroup",
+-        "libutils",
+-        "pixel-power-ext-V1-ndk",
+-        "android.hardware.common.fmq-V1-ndk",
+-        "libfmq",
+-    ],
+-    static_libs: [
+-        "libaconfig_storage_read_api_cc",
+-        "libgmock",
+-        "libgtest",
+-        "powerhal_flags-aconfig-cc",
+-    ],
+-    whole_static_libs: select(soong_config_variable("power_libperfmgr", "mode_extension_lib"), {
+-        any @ flag_val: [flag_val],
+-        default: ["libperfmgr-ext"],
+-    }),
+-    srcs: [
+-        "aidl/BackgroundWorker.cpp",
+-        "aidl/ChannelGroup.cpp",
+-        "aidl/ChannelManager.cpp",
+-        "aidl/GpuCalculationHelpers.cpp",
+-        "aidl/GpuCapacityNode.cpp",
+-        "aidl/service.cpp",
+-        "aidl/InteractionHandler.cpp",
+-        "aidl/Power.cpp",
+-        "aidl/PowerExt.cpp",
+-        "aidl/PowerHintSession.cpp",
+-        "aidl/PowerSessionManager.cpp",
+-        "aidl/SupportManager.cpp",
+-        "aidl/UClampVoter.cpp",
+-        "aidl/SessionMetrics.cpp",
+-        "aidl/SessionRecords.cpp",
+-        "aidl/SessionChannel.cpp",
+-        "aidl/SessionTaskMap.cpp",
+-        "aidl/SessionValueEntry.cpp",
+-        "aidl/TaskRampupMultNode.cpp",
+-        "aidl/utils/ThermalStateListener.cpp",
+-        "aidl/utils/TgidTypeChecker.cpp",
+-    ],
+-    cpp_std: "gnu++20",
+-}
+-
+-cc_library_static {
+-    name: "libperfmgr-ext",
+-    defaults: ["android.hardware.power-ndk_shared"],
+-    vendor: true,
+-    srcs: [
+-        "aidl/PowerModeExtension.cpp",
+-    ],
+-}
++// PJX110 uses the Qualcomm power HAL with power-ext-oplus.

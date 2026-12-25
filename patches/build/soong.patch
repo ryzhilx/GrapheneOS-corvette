@@ -1,0 +1,122 @@
+Base: 0e53efb248683fa29cf12b68ccb7b891ede7513f
+
+diff --git a/filesystem/bootimg.go b/filesystem/bootimg.go
+index 29cb33f6bdef2d7eb8e037a6e9c72484e7fa0ee3..f801737de153db09f0c7d2094596a401764c0bd4 100644
+--- a/filesystem/bootimg.go
++++ b/filesystem/bootimg.go
+@@ -429,6 +429,11 @@ func (b *bootimg) buildBootImage(ctx android.ModuleContext, kernel android.Path)
+ 
+ 	cmd.FlagWithArg("--header_version ", headerVersion)
+ 
++	if b.bootImageType.isVendorBoot() && strings.HasPrefix(ctx.ModuleName(), "pjx110_generated_vendor_boot") {
++		cmd.FlagWithArg("--base ", "0x00000000")
++		cmd.FlagWithArg("--pagesize ", "4096")
++	}
++
+ 	ramdiskName := proptools.String(b.properties.Ramdisk_module)
+ 	if ramdiskName != "" {
+ 		ramdisk := ctx.GetDirectDepProxyWithTag(ramdiskName, bootimgRamdiskDep)
+diff --git a/fsgen/filesystem_creator.go b/fsgen/filesystem_creator.go
+index 35802480adfc0a132ff227bd9d90d9d3216b2131..a72276dbeeba67520f42fe154efb6a63efd9c8b7 100644
+--- a/fsgen/filesystem_creator.go
++++ b/fsgen/filesystem_creator.go
+@@ -1202,7 +1202,8 @@ func partitionSpecificFsProps(ctx android.EarlyModuleContext, partitions allGene
+ 		fsProps.Security_patch = proptools.StringPtr(partitionVars.OdmDlkmSecurityPatch)
+ 		fsProps.Stem = proptools.StringPtr("odm_dlkm.img")
+ 	case "vendor_ramdisk":
+-		if recoveryName := partitions.nameForType("recovery"); recoveryName != "" && !ctx.DeviceConfig().BoardIncludeRecoveryRamdiskInVendorBoot() {
++		if recoveryName := partitions.nameForType("recovery"); recoveryName != "" && !ctx.DeviceConfig().BoardIncludeRecoveryRamdiskInVendorBoot() &&
++			(ctx.Config().DeviceProduct() != "pjx110" || ctx.DeviceConfig().BoardMoveRecoveryResourcesToVendorBoot()) {
+ 			fsProps.Include_files_of = []string{recoveryName}
+ 		}
+ 		fsProps.Stem = proptools.StringPtr("vendor_ramdisk.img")
+@@ -1211,7 +1212,8 @@ func partitionSpecificFsProps(ctx android.EarlyModuleContext, partitions allGene
+ 			fsProps.Include_files_of,
+ 			generatedModuleNameForPartition(ctx.Config(), "vendor_ramdisk"),
+ 		)
+-		if recoveryName := partitions.nameForType("recovery"); recoveryName != "" && !ctx.DeviceConfig().BoardIncludeRecoveryRamdiskInVendorBoot() {
++		if recoveryName := partitions.nameForType("recovery"); recoveryName != "" && !ctx.DeviceConfig().BoardIncludeRecoveryRamdiskInVendorBoot() &&
++			(ctx.Config().DeviceProduct() != "pjx110" || ctx.DeviceConfig().BoardMoveRecoveryResourcesToVendorBoot()) {
+ 			fsProps.Include_files_of = append(
+ 				fsProps.Include_files_of,
+ 				recoveryName,
+@@ -1227,7 +1229,8 @@ func partitionSpecificFsProps(ctx android.EarlyModuleContext, partitions allGene
+ 			fsProps.Include_files_of,
+ 			generatedModuleNameForPartition(ctx.Config(), "vendor_ramdisk"),
+ 		)
+-		if recoveryName := partitions.nameForType("recovery"); recoveryName != "" && !ctx.DeviceConfig().BoardIncludeRecoveryRamdiskInVendorBoot() {
++		if recoveryName := partitions.nameForType("recovery"); recoveryName != "" && !ctx.DeviceConfig().BoardIncludeRecoveryRamdiskInVendorBoot() &&
++			(ctx.Config().DeviceProduct() != "pjx110" || ctx.DeviceConfig().BoardMoveRecoveryResourcesToVendorBoot()) {
+ 			fsProps.Include_files_of = append(
+ 				fsProps.Include_files_of,
+ 				recoveryName,
+@@ -1734,7 +1737,7 @@ func (f *filesystemCreator) createPrebuiltKernelModules(ctx android.LoadHookCont
+ 	// Add to deps
+ 	(*fsGenState.fsDeps[partitionType])[name] = defaultDepCandidateProps(ctx.Config())
+ 
+-	if !ctx.Config().KatiEnabled() && partitionType == "vendor_ramdisk_fragment_dlkm" && len(partitionVars.VendorRamdiskRecoveryKernelModulesLoad) > 0 {
++	if !ctx.Config().KatiEnabled() && (partitionType == "vendor_ramdisk_fragment_dlkm" || (partitionType == "vendor_ramdisk" && ctx.Config().DeviceProduct() == "pjx110")) && len(partitionVars.VendorRamdiskRecoveryKernelModulesLoad) > 0 {
+ 		genModuleName := generatedModuleName(ctx.Config(), "vendor_ramdisk-modules.load.recovery.gen")
+ 		ctx.CreateModuleInDirectory(
+ 			genrule.GenRuleFactory,
+diff --git a/fsgen/prebuilt_etc_modules_gen.go b/fsgen/prebuilt_etc_modules_gen.go
+index 9b8d221d5c894453b1d421ff499af6f53fd6e640..e58df9959dd9c6bbba8d8878e7cb271c3cc2b963 100644
+--- a/fsgen/prebuilt_etc_modules_gen.go
++++ b/fsgen/prebuilt_etc_modules_gen.go
+@@ -419,7 +419,7 @@ func createPrebuiltEtcModulesInDirectory(ctx android.LoadHookContext, partition,
+ 		for _, etcInstallPath := range android.SortedKeys(etcInstallPathToFactoryList) {
+ 			// Do not break when found but iterate until the end to find a module with more
+ 			// specific install path
+-			if strings.HasPrefix(destDir, etcInstallPath) {
++			if isSubdirectory(etcInstallPath, destDir) {
+ 				etcInstallPathKey = etcInstallPath
+ 			}
+ 		}
+diff --git a/scripts/check_boot_jars/package_allowed_list.txt b/scripts/check_boot_jars/package_allowed_list.txt
+index d13678f50927722656c846b5b81c6dff651a0e55..51703cae027e7a999979a5214ae2f5a7fb6345f5 100644
+--- a/scripts/check_boot_jars/package_allowed_list.txt
++++ b/scripts/check_boot_jars/package_allowed_list.txt
+@@ -212,3 +212,43 @@ com\.google\.wear\..*
+ # Packages used for display offload in Wear OS
+ vendor\.google_clockwork\.displayoffload3
+ vendor\.google_clockwork\.displayoffload3\..*
++
++# PJX110: oplus-fwk and telephony-ext
++com\.oplus\.app
++com\.oplus\.content
++com\.oplus\.dynamicframerate
++com\.oplus\.evolution
++com\.oplus\.flexiblewindow
++com\.oplus\.graphics
++com\.oplus\.ims
++com\.oplus\.ims\.stub
++com\.oplus\.inner\.hardware\.camera2\.impl
++com\.oplus\.internal\.evolution
++com\.oplus\.media
++com\.oplus\.multiuser
++com\.oplus\.nec
++com\.oplus\.orms
++com\.oplus\.orms\.info
++com\.oplus\.os
++com\.oplus\.osense
++com\.oplus\.osense\.eventinfo
++com\.oplus\.osense\.task
++com\.oplus\.screenshot
++com\.oplus\.settings
++com\.oplus\.shoulderpressure
++com\.oplus\.uah
++com\.oplus\.uah\.info
++com\.oplus\.uifirst
++com\.oplus\.util
++com\.oplus\.view
++com\.oplus\.wrapper\.graphics
++com\.oplus\.wrapper\.hardware\.devicestate
++com\.oplus\.wrapper\.os
++com\.oplus\.wrapper\.view
++com\.oplus\.zoomwindow
++net\.oneplus\.odm
++oplus\.app
++oplus\.content\.res
++org\.codeaurora\.internal
++vendor\.oplus\.hardware\.cammidasservice\.V1_0
++vendor\.oplus\.hardware\.performance\.V1_0

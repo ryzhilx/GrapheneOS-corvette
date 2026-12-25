@@ -1,0 +1,17 @@
+Base: 414fa42592568a6d9537f804c3d7dd4a95fcfd86
+
+diff --git a/fwk-detect/Android.bp b/fwk-detect/Android.bp
+index 55e5adbd10fb09777da24d4a8281f6a9a9f8fdee..b05d36c5f21a2cfcde6a93d649805b7918d3de06 100755
+--- a/fwk-detect/Android.bp
++++ b/fwk-detect/Android.bp
+@@ -33,9 +33,7 @@ cc_library_shared {
+         "libutils",
+         "liblog",
+     ],
+-    include_dirs: [
+-        ".",
+-    ],
++    local_include_dirs: ["."],
+     header_libs: [
+         "jni_headers",
+     ],

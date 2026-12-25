@@ -21,6 +21,9 @@ build/
 *.elf
 donor/
 vendor/
+!/patches/build/
+!/patches/vendor/
+!/assets/pjx110-framework/sepolicy/vendor/
 private-backups/
 corvette-forks/
 *.orig

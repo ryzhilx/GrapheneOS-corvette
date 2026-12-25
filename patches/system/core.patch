@@ -1,0 +1,38 @@
+Base: d60ff1510b60750246f34d384f7bf184a3fcb34f
+
+diff --git a/healthd/BatteryMonitor.cpp b/healthd/BatteryMonitor.cpp
+index dabe48cedb6731acb42e2df9087e104b4db19fa7..b3eef1123046df0067ce89f7bbcddd2f576d8b52 100644
+--- a/healthd/BatteryMonitor.cpp
++++ b/healthd/BatteryMonitor.cpp
+@@ -374,6 +374,16 @@ static base::Result<T, base::Errno, false> tryGetIntField(const String8& path) {
+ 
+     T value;
+     if (!android::base::ParseInt(buf, &value)) return base::ErrnoError();
++    if (path == POWER_SUPPLY_SYSFS_PATH "/battery/current_now") {
++        char device[PROPERTY_VALUE_MAX];
++        property_get("ro.product.vendor.device", device, "");
++        if (!strcmp(device, "corvette")) {
++            if (__builtin_mul_overflow(value, -1000, &value)) {
++                errno = ERANGE;
++                return base::ErrnoError();
++            }
++        }
++    }
+     return value;
+ }
+ 
+@@ -556,6 +566,14 @@ void BatteryMonitor::updateValues(void) {
+ 
+     double MaxPower = 0;
+ 
++    if (mChargerNames.find("usb") == mChargerNames.end()) {
++        char device[PROPERTY_VALUE_MAX];
++        property_get("ro.product.vendor.device", device, "");
++        if (!strcmp(device, "corvette")) {
++            updateChargerPresence("usb");
++        }
++    }
++
+     for (const auto& chargerName : mChargerNames) {
+         String8 path;
+         path.appendFormat("%s/%s/online", POWER_SUPPLY_SYSFS_PATH, chargerName.c_str());

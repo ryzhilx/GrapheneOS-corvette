@@ -1,0 +1,27 @@
+Base: e1e67306b5636a10336722ae5f1f437f7cbf8eaf
+
+diff --git a/libc/Android.bp b/libc/Android.bp
+index 278518fc6568742f028bba031328b781386a5f9d..74ee4b0c7c5c738b82d15e8bdc04885cd6584ae5 100644
+--- a/libc/Android.bp
++++ b/libc/Android.bp
+@@ -3160,3 +3160,20 @@ filegroup {
+     name: "linux_capability_header",
+     srcs: ["kernel/uapi/linux/capability.h"],
+ }
++
++cc_library_shared {
++    name: "libstdc++_vendor",
++    vendor: true,
++    compile_multilib: "64",
++    stl: "none",
++    srcs: [
++        "bionic/__cxa_guard.cpp",
++        "bionic/__cxa_pure_virtual.cpp",
++        "bionic/new.cpp",
++    ],
++    local_include_dirs: ["."],
++    include_dirs: ["bionic/libstdc++/include"],
++    static_libs: ["libasync_safe"],
++    system_shared_libs: ["libc"],
++    version_script: ":libstdc++.arm64.map",
++}

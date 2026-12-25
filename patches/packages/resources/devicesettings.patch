@@ -1,0 +1,13 @@
+Base: 2ce5243cdf6c5d06f73404081631fa316488cc08
+
+diff --git a/Android.bp b/Android.bp
+index 7d524193ed1173ba2420ee96677e56373efe5726..e545fa698a4b166703fe21ec06564c628df28652 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -15,6 +15,5 @@ android_library {
+         "androidx.core_core",
+         "androidx.preference_preference",
+     ],
+-    sdk_version: "current",
+ 
+ }

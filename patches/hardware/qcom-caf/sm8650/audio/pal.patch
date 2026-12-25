@@ -1,0 +1,57 @@
+Base: f0d9dc17d101bc2fe6d3ac1f4d1b69e0e14faf75
+
+diff --git a/Android.bp b/Android.bp
+index 9a291b778996f6109ebd60b0858e03426fb846da..572c118033dca354a596b5fea687020483d8106a 100644
+--- a/Android.bp
++++ b/Android.bp
+@@ -175,9 +175,6 @@ cc_library_shared {
+     ] + select(soong_config_variable("qtiaudio", "feature_ar_memlogger"), {
+         "true": ["libarmemlog"],
+         default: [],
+-    }) + select(soong_config_variable("ANDROID", "target_board_platform"), {
+-        "pineapple": ["libPeripheralStateUtils"],
+-        default: [],
+     }),
+ }
+ 
+diff --git a/ipc/HwBinders/pal_ipc_client/src/pal_client_wrapper.cpp b/ipc/HwBinders/pal_ipc_client/src/pal_client_wrapper.cpp
+index 49b99b9f0fc7dd2d05559946e80657273a143968..8c57945159929a1bac4e6a3d22fe89d8466654e2 100644
+--- a/ipc/HwBinders/pal_ipc_client/src/pal_client_wrapper.cpp
++++ b/ipc/HwBinders/pal_ipc_client/src/pal_client_wrapper.cpp
+@@ -39,6 +39,7 @@
+ #include <hidl/MQDescriptor.h>
+ #include <hidl/Status.h>
+ #include <log/log.h>
++#include <mutex>
+ #include "PalApi.h"
+ #include "inc/PalCallback.h"
+ 
+diff --git a/peripheral_utils/Android.bp b/peripheral_utils/Android.bp
+index 8b3e99874b2be5ab1df7ecef17db21cf044c5ac7..76dd86e93ff32b650c9670c95e29803560454909 100644
+--- a/peripheral_utils/Android.bp
++++ b/peripheral_utils/Android.bp
+@@ -3,8 +3,3 @@ cc_library_headers {
+     vendor: true,
+     export_include_dirs: ["inc"],
+ }
+-
+-cc_library_shared {
+-    name: "libPeripheralStateUtils",
+-    vendor: true,
+-}
+diff --git a/utils/inc/ChargerListener.h b/utils/inc/ChargerListener.h
+index 22b4dac9da2cc3206495f7d051583e784910d36d..26e6bfa54eb351799d2bffb2b359e2996b171f97 100644
+--- a/utils/inc/ChargerListener.h
++++ b/utils/inc/ChargerListener.h
+@@ -35,8 +35,10 @@
+ #else
+ #include <fcntl.h>
+ #include <cstring>
+-#include <functional>
+ #endif
++#include <functional>
++#include <mutex>
++#include <thread>
+ 
+ #define MAX_EVENTS 3
+ 

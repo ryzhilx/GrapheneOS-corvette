@@ -42,6 +42,17 @@ yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" \
   "platforms;android-37.0" "build-tools;37.0.0" "platform-tools"
 ```
 
+## Исходники
+
+Для сборки нужен полный клон со всеми ветками (без `--depth` и `--single-branch`):
+
+```powershell
+git clone https://github.com/ryzhilx/GrapheneOS-corvette.git C:\firmware
+```
+
+Для локальной разработки используйте существующий репозиторий с нужными коммитами веток.
+Структура и проверка изменений описаны в [docs/layout.md](docs/layout.md).
+
 ## Донорский архив (Windows)
 
 В `D:\CorvetteOS` (в WSL: `/mnt/d/CorvetteOS`):
@@ -49,8 +60,6 @@ yes | "$ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager" \
 ```text
 donor\payload.bin            # ColorOS PJX110_16.0.5.701(CN01)
 donor\images\*.img           # 37 образов из payload.bin
-sources\device\oneplus\corvette\
-sources\device\oneplus\sm8650-common\
 ```
 
 `payload.bin`: SHA-256 `2cae45177877ba385c511c7aba6f0f3ccfb05587ec33f122094dd700500cf661`. Разделы через [payload-dumper-go](https://github.com/ssut/payload-dumper-go):
@@ -61,33 +70,20 @@ payload-dumper-go -o D:\CorvetteOS\donor\images D:\CorvetteOS\donor\payload.bin
 
 EROFS: возьмите `extract.erofs.exe` из [erofs-tools v1.9.4-261112](https://github.com/sekaiacg/erofs-tools/releases/tag/v1.9.4-261112), `erofs-tools-v1.9.4-gf36cadb5-261112-Cygwin_x86_64.zip` (`6df4e2c29a1ad1dc681c4bb02c0f4ae3986a5090638b5e2ad246fbf59c272504`), распакуйте с `cygwin1.dll`. SHA-256 `extract.erofs.exe`: `18b88825e869d9cdc38c19299e9eb25a5b854c600f11a0d761440915a11bc76d`.
 
-Деревья устройств (из WSL):
-
-```bash
-mkdir -p /mnt/d/CorvetteOS/sources/device/oneplus
-git clone -b device-corvette https://github.com/ryzhilx/GrapheneOS-corvette.git \
-  /mnt/d/CorvetteOS/sources/device/oneplus/corvette
-git -C /mnt/d/CorvetteOS/sources/device/oneplus/corvette \
-  checkout e9a9645c36699960ed49636129733846d0df993a
-git clone -b device-sm8650-common https://github.com/ryzhilx/GrapheneOS-corvette.git \
-  /mnt/d/CorvetteOS/sources/device/oneplus/sm8650-common
-git -C /mnt/d/CorvetteOS/sources/device/oneplus/sm8650-common \
-  checkout f20b1c07da0987c5e275bb469e2cdf220cffb8d6
-```
+Списки файлов читаются из закреплённых коммитов локального Git-репозитория.
 
 Сборка архива (Windows, Python 3.11+, из корня репозитория):
 
 ```powershell
 cd C:\firmware
-python port\donor.py D:\CorvetteOS C:\tools\erofs-tools\extract.erofs.exe
+python tools\donor.py D:\CorvetteOS C:\tools\erofs-tools\extract.erofs.exe
 ```
 
 Результат: `donor\pjx110.tar` (SHA-256 `dff927a4eb11ad334c1faedfed5e6b3cf29b6ae622e8e1d772630010d612f053`) и `donor\pjx110.json`.
 
 ## Переменные WSL
 
-Склонируйте репозиторий в Windows со всеми ветками:
-`git clone https://github.com/ryzhilx/GrapheneOS-corvette.git C:\firmware` (без `--depth` и `--single-branch`). Затем в WSL:
+В WSL из того же клона:
 
 ```bash
 cd /mnt/c/firmware
@@ -102,14 +98,14 @@ export ANDROID_SDK_ROOT="${ANDROID_SDK_ROOT:-$HOME/android-sdk}"
 ### 1. Дерево Android
 
 ```bash
-bash port/linux.sh "$CORVETTE_TOP" "$CORVETTE_WORK/donor"
+bash scripts/linux.sh "$CORVETTE_TOP" "$CORVETTE_WORK/donor"
 ```
 
 ### 2. Ключи
 
 ```bash
-python3 -B port/gen_release_keys.py --out "$CORVETTE_RELEASE_KEYS" \
-  --apex-list port/apex-list.txt \
+python3 -B tools/gen_release_keys.py --out "$CORVETTE_RELEASE_KEYS" \
+  --apex-list manifests/apex-list.txt \
   --avbtool "$CORVETTE_TOP/external/avb/avbtool.py"
 
 install -d -m 700 "$CORVETTE_TOP/vendor/corvette/release-keys"
@@ -123,9 +119,9 @@ install -m 600 "$CORVETTE_RELEASE_KEYS"/avb_*.pem \
 
 ```bash
 BUILD=$(mktemp -d "$HOME/kernel-build.XXXXXXXX")
-python3 -B port/hardened_kernel.py build "$CORVETTE_TOP" "$BUILD"
-python3 -B port/stage_modules.py "$BUILD" "$BUILD/reports/kernel"
-python3 -B port/kernel_inputs.py "$CORVETTE_TOP" "$BUILD" "$BUILD/reports"
+python3 -B tools/hardened_kernel.py build "$CORVETTE_TOP" "$BUILD"
+python3 -B tools/stage_modules.py "$BUILD" "$BUILD/reports/kernel"
+python3 -B tools/kernel_inputs.py "$CORVETTE_TOP" "$BUILD" "$BUILD/reports"
 ```
 
 ### 4. Камера
@@ -135,7 +131,7 @@ export CORVETTE_CAMERA_KEY="$CORVETTE_RELEASE_KEYS/camera-release.p12"
 export CORVETTE_CAMERA_ALIAS=corvette-camera
 export CORVETTE_CAMERA_STORE_PASS="$(cat "$CORVETTE_RELEASE_KEYS/camera-release.pass")"
 export CORVETTE_CAMERA_KEY_PASS="$CORVETTE_CAMERA_STORE_PASS"
-bash port/graphene-camera/build.sh --install-prebuilt
+bash apps/graphene-camera/build.sh --install-prebuilt
 ```
 
 ### 5. OTA
@@ -144,8 +140,8 @@ bash port/graphene-camera/build.sh --install-prebuilt
 
 ```bash
 set -e
-p="$PWD/port"
-bash "$p/build_release.sh" "$CORVETTE_TOP" otapackage
+p="$PWD/tools"
+bash "$PWD/scripts/build_release.sh" "$CORVETTE_TOP" otapackage
 cd "$CORVETTE_TOP"
 export PATH="$PWD/out/host/linux-x86/bin:$PWD/prebuilts/jdk/jdk21/linux-x86/bin:$PATH"
 backup=$(mktemp -d .repo/previous-release.XXXXXXXX)
@@ -166,4 +162,4 @@ done
 - Оригинальный код порта, [NcmTetheringOverlay](https://github.com/LineageOS/android_vendor_lineage/tree/bfb09cb1a181a1ad928a7cd529886a3b70838861/overlay/rro_packages/NcmTetheringOverlay) (The Android Open Source Project), лицензия [Apache-2.0](LICENSE).
 - Изменённая [GrapheneOS Camera 95](https://github.com/GrapheneOS/Camera/tree/95), © 2021-2025 GrapheneOS, лицензия [MIT](licenses/MIT-GrapheneOS-Camera.txt).
 - Патч `grapheneos_flags` из [GrapheneOS/kernel_common-6.1](https://github.com/GrapheneOS/kernel_common-6.1/tree/683243df516a57a4fe61c60c2d2adfa712a2088d), Dmitry Muhomor и Daniel Micay, лицензия [GPL-2.0](licenses/GPL-2.0.txt).
-- `port/merge_dtbs.py`: The Linux Foundation / Qualcomm Innovation Center, BSD-3-Clause (текст в заголовке файла).
+- `tools/merge_dtbs.py`: The Linux Foundation / Qualcomm Innovation Center, BSD-3-Clause (текст в заголовке файла).

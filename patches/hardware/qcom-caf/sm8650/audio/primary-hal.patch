@@ -1,0 +1,14 @@
+Base: d09e82ffa6318aeab074e3a1b0a58d1a9ab115bb
+
+diff --git a/hal/inc/AudioStream.h b/hal/inc/AudioStream.h
+index 0e7579f86072bb600b74ef73a0bc64ea0fabf5b0..d3d5aecee9769aca32eb31c13c4da7735b4df761 100644
+--- a/hal/inc/AudioStream.h
++++ b/hal/inc/AudioStream.h
+@@ -48,6 +48,7 @@
+ #include "PalDefs.h"
+ #include <AudioExtn.h>
+ #include <Lvacfs.h>
++#include <memory>
+ #include <mutex>
+ #include <map>
+ #include <unordered_map>
