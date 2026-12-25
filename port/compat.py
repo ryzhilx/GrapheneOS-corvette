@@ -74,21 +74,22 @@ def battery_current(code):
 def le_audio_frames(code):
     if hashlib.sha256(code.encode()).hexdigest() != "67875e4732646be4ab02d60ae3ad627ae34efb2b8ca33b3ce675f0dad18a730b":
         raise ValueError("Check Bluetooth LC3 capability conversion")
-    anchor = "static std::unordered_map<AudioLocation, uint32_t> audio_location_map"
+    map_anchor = "static std::unordered_map<int32_t, uint16_t> octets_per_frame_map{"
     check = "octets_per_frame_map.find(octets_per_frame) == octets_per_frame_map.end()"
-    if code.count(anchor) != 1 or code.count(check) != 2 or code.count("octets_per_frame_map[octets_per_frame]") != 2:
+    if code.count(map_anchor) != 1 or code.count(check) != 2 or code.count("octets_per_frame_map[octets_per_frame]") != 2:
         raise ValueError("Check Bluetooth LC3 frame sizes")
-    code = code.replace(anchor, """static bool supported_lc3_frame(int32_t hz, int32_t us, int32_t octets) {
-  if (octets_per_frame_map.find(octets) != octets_per_frame_map.end()) return true;
-  if (hz == 24000) return us == 7500 && octets == 45;
-  if (hz != 48000) return false;
-  return (us == 7500 && (octets == 75 || octets == 90 || octets == 117)) ||
-         (us == 10000 && octets == 155);
-}
-
-""" + anchor)
-    return code.replace(check, "!supported_lc3_frame(sample_rate_hz, frame_duration_us, octets_per_frame)").replace(
+    code = code.replace(check, "!supported_lc3_frame(sample_rate_hz, frame_duration_us, octets_per_frame)").replace(
         "octets_per_frame_map[octets_per_frame]", "static_cast<uint16_t>(octets_per_frame)")
+    start = code.index(map_anchor)
+    end = code.index("};\n", start) + len("};\n")
+    if code[start:end].count("kLeAudioCodecFrameLen") != 6:
+        raise ValueError("Check Bluetooth LC3 frame map")
+    return code[:start] + """static bool supported_lc3_frame(int32_t, int32_t, int32_t octets) {
+  // LC3 1.0 non-high-resolution accepts 20..400 octets per frame. Sampling
+  // rate and frame duration are validated by the maps above.
+  return octets >= 20 && octets <= 400;
+}
+""" + code[end:]
 
 
 def apply(top):

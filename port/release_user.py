@@ -36,7 +36,7 @@ CAMERA_VERSION_CODE = "99"
 DTBO_THERMAL = "29eb404fb1f8080135203082285f0c8b9fef592a792e9e35cfbb67ce7d9760d8"
 DTBO_BYTES = 1851392
 HEALTH_SHA256 = "e74d6756e5cbb281678d7b9b00b74bc85e13550ab22598cf1754b373f8c75233"
-BT_JNI_SHA256 = "c78c21d63959fc0722f3c5c11e87336abfddd6ff7b7fd14afd99fea746b2f22a"
+BT_JNI_SHA256 = "944e4a0780b603e41af5911dcc1c20299347a3aa487b827c7743989251b50012"
 SYSTEMUI_OLD = "0952062075133c814dd53b157d0c566cbe14a3e71203d56444a61b791fa93094"
 AVB_KEYS = {
     "boot": "avb_boot.pem",
@@ -386,7 +386,21 @@ def verify_kernel(tree):
     return version
 
 
+def verify_device_properties(tree):
+    vendor = read_props((tree / "VENDOR/build.prop").read_text())
+    if (vendor.get("ro.product.name_for_attestation") != "PJX110" or
+            vendor.get("ro.product.device_for_attestation") != "OP5D06L1"):
+        raise ValueError("Missing or incorrect PJX110 attestation properties in VENDOR/build.prop")
+    if (vendor.get("debug.sf.disable_client_composition_cache") != "0" or
+            vendor.get("debug.sf.enable_gl_backpressure") != "1"):
+        raise ValueError("Incorrect PJX110 SurfaceFlinger properties in VENDOR/build.prop")
+    odm = read_props((tree / "ODM/etc/build.prop").read_text())
+    if odm.get("remote_provisioning.strongbox.rkp_only") != "true":
+        raise ValueError("Missing PJX110 StrongBox RKP Only in ODM/etc/build.prop")
+
+
 def verify_release_fixes(tree, tools):
+    verify_device_properties(tree)
     with (tree / "IMAGES/dtbo.img").open("rb") as f:
         if hashlib.sha256(f.read(DTBO_BYTES)).hexdigest() != DTBO_THERMAL:
             raise ValueError("DTBO is not the verified thermal build")
@@ -419,7 +433,7 @@ def verify_source_fixes(top):
             'POWER_SUPPLY_SYSFS_PATH "/battery/current_now"',
             "__builtin_mul_overflow(value, -1000, &value)"),
         "packages/modules/Bluetooth/system/audio_hal_interface/aidl/le_audio_software_aidl.cc":
-            ("supported_lc3_frame",),
+            ("supported_lc3_frame", "octets >= 20 && octets <= 400"),
         "frameworks/base/services/core/java/com/android/server/camera/CameraServiceProxy.java":
             ("mProfileReceiverContext",),
         "hardware/oplus/ltpo/src/com/crdroid/ltpo/oplus/LtpoSwitchProvider.kt":

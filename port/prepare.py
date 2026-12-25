@@ -78,6 +78,17 @@ def arm64_pinner(xml):
     return "".join(kept)
 
 
+def surfaceflinger_props(text):
+    # Match the PJX110 ColorOS vendor defaults for the graphics comparison.
+    for key, old, new in (("debug.sf.disable_client_composition_cache", "1", "0"),
+                          ("debug.sf.enable_gl_backpressure", "0", "1")):
+        pattern = r"^" + re.escape(key) + r"=(.*)$"
+        if re.findall(pattern, text, re.M) != [old]:
+            raise ValueError("Check upstream " + key)
+        text = re.sub(pattern, f"{key}={new}", text, flags=re.M)
+    return text
+
+
 def prepare(root, dest, *, revisions=ONEPLUS):
     base = UPSTREAM_DEVICE if revisions == UPSTREAM_DEVICE else BASE
 
@@ -97,6 +108,8 @@ def prepare(root, dest, *, revisions=ONEPLUS):
     edits[DEVICE, "BoardConfig.mk"] = original(root, DEVICE, "BoardConfig.mk") + (
         "\ninclude hardware/qcom-caf/common/BoardConfigQcom.mk\n")
     edits[DEVICE, "pjx110.mk"] = (HERE / "pjx110.mk").read_text()
+    edits[COMMON, "properties/vendor.prop"] = surfaceflinger_props(
+        original(root, COMMON, "properties/vendor.prop"))
     previous_device = sections(original(root, DEVICE, "device.mk"), ["Face unlock"])
     edits[DEVICE, "device.mk"] = previous_device.replace(
         "effect_lib,libqtivibratoreffect.oplus.corvette",
@@ -271,7 +284,14 @@ endif
     if before_audio_manifest.count(duplicate) != 1:
         raise ValueError("Check CAF audio manifest selection")
     edits[COMMON, "common.mk"] = before_audio_manifest.replace(duplicate, "")
-    previous = {(COMMON, "common.mk"): (previous_mk, mount_mk, power_mk, before_fastbootd, before_audio_manifest),
+    product = edits[DEVICE, "pjx110.mk"]
+    before_consumer_ir = product[:product.index("\n# PJX110 Consumer IR")]
+    before_strongbox = before_consumer_ir[:before_consumer_ir.index("\n# PJX110 stock ODM")]
+    before_attestation = before_consumer_ir[:before_consumer_ir.index(
+        "\nPRODUCT_NAME_FOR_ATTESTATION")].replace(
+        "Modified for PJX110 on 2026-12-24.", "Modified for PJX110 on 2026-12-21.")
+    previous = {(DEVICE, "pjx110.mk"): (before_consumer_ir, before_strongbox, before_attestation),
+                (COMMON, "common.mk"): (previous_mk, mount_mk, power_mk, before_fastbootd, before_audio_manifest),
                 (DEVICE, "device.mk"): (previous_device, vib_device, kernel_device, before_weaver,
                                         before_mac_mask, before_wifi_hal, before_slider),
                 (COMMON, "BoardConfigCommon.mk"): (board, wifi_board, before_wlan_make, before_full_recovery,
