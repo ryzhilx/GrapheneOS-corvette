@@ -126,3 +126,12 @@
 		};
 	};
 };
+
+&pmk8550_vadc {
+	usb_con_therm_adc {
+		qcom,adc-tm-type = <0>;
+	};
+	pm8550b_batt_therm {
+		qcom,adc-tm-type = <0>;
+	};
+};
