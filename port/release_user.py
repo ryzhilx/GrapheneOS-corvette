@@ -373,9 +373,29 @@ def verify_port_payloads(top, tree, tools, signed=False):
     return health_hash
 
 
+def console_args(args):
+    return [arg for arg in args.split() if arg.split("=", 1)[0] in
+            ("console", "earlycon", "earlyprintk", "androidboot.console", "androidboot.serialconsole")]
+
+
+def verify_console(config):
+    lines = [line for line in config.splitlines() if line.startswith("CONFIG_CMDLINE=")]
+    match = re.fullmatch(r'CONFIG_CMDLINE="([^"]*)"', lines[0]) if len(lines) == 1 else None
+    if not match or console_args(match[1]) != ["console=null"]:
+        raise ValueError("Expected only console=null in CONFIG_CMDLINE; rebuild VA48 kernel inputs")
+
+
 def verify_kernel(tree):
     version = (tree / "META/kernel_version.txt").read_text().strip()
-    config = set((tree / "META/kernel_configs.txt").read_text().splitlines())
+    configs = (tree / "META/kernel_configs.txt").read_text()
+    verify_console(configs)
+    for path in ("BOOT/cmdline", "VENDOR_BOOT/vendor_cmdline"):
+        if console_args((tree / path).read_text()):
+            raise ValueError("Unexpected console override in " + path)
+    bootconfig = (tree / "VENDOR_BOOT/vendor_bootconfig").read_text()
+    if console_args(bootconfig) != ["androidboot.serialconsole=0"]:
+        raise ValueError("Expected androidboot.serialconsole=0 in vendor bootconfig")
+    config = set(configs.splitlines())
     required = {"CONFIG_ARM64_4K_PAGES=y", "CONFIG_ARM64_VA_BITS=48",
                 "CONFIG_PGTABLE_LEVELS=4", "CONFIG_MODULE_SIG_SHA256=y",
                 'CONFIG_LOCALVERSION="-corvette-va48"'}
@@ -867,7 +887,7 @@ def verify_ota(top, keys, dest, package_path, metadata_path, tree=SIGNED_TREE):
 
 def main():
     ap = argparse.ArgumentParser()
-    ap.add_argument("stage", choices=["prepare", "sign", "verify", "package", "prepare-verify"])
+    ap.add_argument("stage", choices=["prepare", "sign", "verify", "package", "prepare-verify", "verify-console"])
     ap.add_argument("--top", default=str(TOP))
     ap.add_argument("--keys", default=str(KEYS))
     ap.add_argument("--out", default=str(OUT_RELEASE))
@@ -875,7 +895,9 @@ def main():
     ap.add_argument("--donor-archive", default=str(DONOR_ARCHIVE))
     a = ap.parse_args()
     top, keys, out = Path(a.top), Path(a.keys), Path(a.out)
-    if a.stage == "prepare":
+    if a.stage == "verify-console":
+        verify_console(sys.stdin.read())
+    elif a.stage == "prepare":
         prepare(top, keys, Path(a.donor_archive).resolve())
     elif a.stage == "sign":
         sign(top, keys, a.reuse_input)

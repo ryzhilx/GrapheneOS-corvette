@@ -95,6 +95,18 @@ def test_sources(mirrors, policy_repo):
         test_va(repo, kernel)
 
 
+def configure_console(path):
+    # VA48 maps console=null to ttynull; Android checks the literal boot argument.
+    config = path.read_text()
+    lines = [line for line in config.splitlines() if line.startswith("CONFIG_CMDLINE=")]
+    if len(lines) != 1 or not lines[0].startswith(('CONFIG_CMDLINE="console=ttynull ', 'CONFIG_CMDLINE="console=null ')):
+        raise ValueError("Unexpected GKI console configuration")
+    updated = lines[0].replace("console=ttynull ", "console=null ", 1)
+    if updated != lines[0]:
+        path.write_text(config.replace(lines[0], updated, 1))
+    return updated
+
+
 def build(top, dest, donor=None):
     if sys.platform != "linux" or os.geteuid() == 0 or dest.is_relative_to(top):
         raise ValueError("Use a new independent native Linux directory as builder")
@@ -114,6 +126,7 @@ def build(top, dest, donor=None):
     corvette_dts.patch(dest, thermal_trial=True)
     kernel = dest / KERNEL
     verify_patch(kernel)
+    cmdline = configure_console(kernel / "arch/arm64/configs/gki_defconfig")
     policy = top / "system/sepolicy"
     check_contract(kernel, (top / "frameworks/base" / JAVA).read_text(),
                    "\n".join(f.read_text() for d in ("private", "public") for f in (policy / d).glob("*.te")))
@@ -137,7 +150,7 @@ def build(top, dest, donor=None):
     out = dest / "out/sm8650"
     run("bash", HERE / "kernel.sh", dest, "config")
     lines = set((out / ".config").read_text().splitlines())
-    required = {"CONFIG_ARM64_4K_PAGES=y", "CONFIG_ARM64_VA_BITS_48=y", "CONFIG_ARM64_VA_BITS=48",
+    required = {cmdline, "CONFIG_ARM64_4K_PAGES=y", "CONFIG_ARM64_VA_BITS_48=y", "CONFIG_ARM64_VA_BITS=48",
                 "CONFIG_PGTABLE_LEVELS=4", "CONFIG_SECURITY_SELINUX=y", "CONFIG_AUDIT=y",
                 'CONFIG_LOCALVERSION="-corvette-va48"', key_config, "CONFIG_MODULE_SIG_SHA256=y"}
     if required - lines:
