@@ -1,0 +1,52 @@
+Base: 0b8bf91ca3a41a207ccb7429a553dac771433ca2
+
+diff --git a/snxxx/halimpl/hal/phNxpNciHal_extOperations.cc b/snxxx/halimpl/hal/phNxpNciHal_extOperations.cc
+index 16bc132be708fa34a9a977ec67281d53d999c97e..9f6ad63d289c4a1a6de209c5de39606fedc5f349 100755
+--- a/snxxx/halimpl/hal/phNxpNciHal_extOperations.cc
++++ b/snxxx/halimpl/hal/phNxpNciHal_extOperations.cc
+@@ -369,35 +369,40 @@ NFCSTATUS phNxpNciHal_restore_uicc_params() {
+     return NFCSTATUS_SUCCESS;
+   }
+ 
+-  NFCSTATUS status = NFCSTATUS_FAILED;
++  // Empty buffers mean there is nothing to restore. Keep the first error
++  // even when a later session restores successfully.
++  NFCSTATUS result = NFCSTATUS_SUCCESS;
+   if (uicc1HciParams.size() > 0) {
+-    status = phNxpNciHal_set_uicc_hci_params(
++    const NFCSTATUS status = phNxpNciHal_set_uicc_hci_params(
+         uicc1HciParams, uicc1HciParams.size(), EEPROM_UICC1_SESSION_ID);
+     if (status != NFCSTATUS_SUCCESS) {
++      if (result == NFCSTATUS_SUCCESS) result = status;
+       NXPLOG_NCIHAL_E("%s: Restore UICC1 CLPP failed .", __func__);
+     } else {
+       uicc1HciParams.resize(0);
+     }
+   }
+   if (uicc2HciParams.size() > 0) {
+-    status = phNxpNciHal_set_uicc_hci_params(
++    const NFCSTATUS status = phNxpNciHal_set_uicc_hci_params(
+         uicc2HciParams, uicc2HciParams.size(), EEPROM_UICC2_SESSION_ID);
+     if (status != NFCSTATUS_SUCCESS) {
++      if (result == NFCSTATUS_SUCCESS) result = status;
+       NXPLOG_NCIHAL_E("%s: Restore UICC2 CLPP failed .", __func__);
+     } else {
+       uicc2HciParams.resize(0);
+     }
+   }
+   if (uiccHciCeParams.size() > 0) {
+-    status = phNxpNciHal_set_uicc_hci_params(
++    const NFCSTATUS status = phNxpNciHal_set_uicc_hci_params(
+         uiccHciCeParams, uiccHciCeParams.size(), EEPROM_UICC_HCI_CE_STATE);
+     if (status != NFCSTATUS_SUCCESS) {
++      if (result == NFCSTATUS_SUCCESS) result = status;
+       NXPLOG_NCIHAL_E("%s: Restore UICC_HCI_CE_STATE failed .", __func__);
+     } else {
+       uiccHciCeParams.resize(0);
+     }
+   }
+-  return status;
++  return result;
+ }
+ 
+ /******************************************************************************

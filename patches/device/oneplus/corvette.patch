@@ -1,0 +1,15 @@
+Base: bc62f534a75b930a90c5dc49bfad80603c7aa98d
+
+diff --git a/overlay/OPlusFrameworksResTarget/res/values/config.xml b/overlay/OPlusFrameworksResTarget/res/values/config.xml
+index 67a516c5e2e3bbe9baa55a64a0a2672f2010bc85..33800f99cc8387cc484a0df33cf0216cf995f9e1 100644
+--- a/overlay/OPlusFrameworksResTarget/res/values/config.xml
++++ b/overlay/OPlusFrameworksResTarget/res/values/config.xml
+@@ -4,6 +4,8 @@
+      SPDX-License-Identifier: Apache-2.0
+ -->
+ <resources>
++    <bool name="config_usbPortSecuritySupported">true</bool>
++
+     <!-- Flag indicating whether we should enable the automatic brightness.
+          Software implementation will be used if config_hardware_auto_brightness_available is not set -->
+     <bool name="config_automatic_brightness_available">true</bool>

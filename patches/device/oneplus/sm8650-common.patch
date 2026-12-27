@@ -1,0 +1,26 @@
+Base: ab18c2f3885f033b4d6733b31be6cb263afb0fef
+
+diff --git a/init/init.qcom.rc b/init/init.qcom.rc
+index 16839b128db4349f4b8055e18a1c426514fb77e9..6c12531d59888d7502041242196b5ab9a97756c8 100644
+--- a/init/init.qcom.rc
++++ b/init/init.qcom.rc
+@@ -801,3 +801,19 @@ on property:vendor.opengles.version=*
+ #Set gpu available frequencies property
+ on property:vendor.gpu.available_frequencies=*
+     setprop ro.vendor.gpu.available_frequencies ${vendor.gpu.available_frequencies}
++
++# Both IZat launchers leave XTRA disabled. Only start after explicit consent.
++service vendor.corvette-xtra /vendor/bin/xtra-daemon
++    class late_start
++    disabled
++    user gps
++    group gps inet diag system radio
++
++on property:sys.xtra.enabled=1 && property:init.svc.loc_launcher=running
++    start vendor.corvette-xtra
++
++on property:sys.xtra.enabled=0
++    stop vendor.corvette-xtra
++
++on property:init.svc.loc_launcher=stopped
++    stop vendor.corvette-xtra

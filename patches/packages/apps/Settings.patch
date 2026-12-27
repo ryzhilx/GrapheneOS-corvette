@@ -1,0 +1,191 @@
+Base: 6dbab284ea1c3794985050f798b09195f0cdc10e
+
+diff --git a/res/values-ru/strings.xml b/res/values-ru/strings.xml
+index d5cc74bacf65e55f39fa20dd5dc995e2d74b8e4f..fbf239532ad7657198bb70771015459ed81d4d18 100644
+--- a/res/values-ru/strings.xml
++++ b/res/values-ru/strings.xml
+@@ -6811,4 +6811,25 @@
+     <string name="ras_store_details_summary" msgid="4454827046530351388">"Условия, правила и служба поддержки магазина"</string>
+     <string name="ras_store_description_text" msgid="2322267269546801065">"Этот магазин приложений зарегистрирован в Android и может устанавливать приложения на ваше устройство и управлять ими. Отзывами, скачиванием и обновлением приложений управляет разработчик."</string>
+     <string name="ras_store_learn_more_text" msgid="2597294879344351421">"Подробнее о зарегистрированных магазинах приложений"</string>
++    <string name="charge_limit_indexing_keywords">батарея, ограничение зарядки</string>
++    <string name="charging_optimization_footer_message_charging_limit">Зарядка приостанавливается при %1$s и возобновляется при 78%%.</string>
++    <string name="charging_optimization_entry_summary_charge_limit">Ограничить заряд до %1$s</string>
++    <string name="charging_optimization_summary_off">Выключено</string>
++    <string name="charging_optimization_title">Ограничение зарядки</string>
++    <string name="charging_optimization_charge_label">%1$s • Лимит заряда: 80%%</string>
++    <string name="charging_optimization_reach_limit_charge_label">%1$s • Достигнут лимит заряда</string>
++    <string name="charging_optimization_reach_limit_remaining_time_label">Достигнут лимит заряда</string>
++    <string name="charging_optimization_remaining_time_label">Лимит заряда: 80%%</string>
++    <string name="usbc_port_charging_only_title">Только зарядка</string>
++    <string name="usbc_port_charging_only_summary">Отключает передачу данных по USB в обоих направлениях. Зарядка остаётся доступной.</string>
++    <string name="usbc_port_charging_only_when_locked_title">Только зарядка при блокировке</string>
++    <string name="usbc_port_charging_only_when_locked_summary">При блокировке телефона передача данных по USB прерывается даже для активных подключений. Разблокируйте телефон для восстановления связи.</string>
++    <string name="usbc_port_charging_only_when_locked_afu_title">Только зарядка при блокировке, кроме периода до первой разблокировки</string>
++    <string name="usbc_port_charging_only_when_locked_afu_summary">Режим «%1$s» начинает действовать после первой разблокировки телефона.</string>
++    <string name="usbc_port_on_title">Включено</string>
++    <string name="usbc_port_on_summary">Без дополнительных ограничений.</string>
++    <string name="xtra_server">Серверы Qualcomm</string>
++    <string name="xtra_footer">При включённой спутниковой навигации Qualcomm XTRA может обращаться к внешним серверам для загрузки данных спутников и синхронизации времени. Это может ускорить первое определение местоположения. Серверы видят ваш IP-адрес.</string>
++    <string name="pref_gnss_psds_title">Прогноз орбит спутников (PSDS)</string>
++    <string name="psds_disabled">Выключено</string>
+ </resources>
+diff --git a/res/values/strings_ext.xml b/res/values/strings_ext.xml
+index 1b7a8f821a3289f33c19af745ce2a9e116651a98..a769f52cad7993d9f2303aaa75937376f85ee5fc 100644
+--- a/res/values/strings_ext.xml
++++ b/res/values/strings_ext.xml
+@@ -94,6 +94,8 @@ Examples of such apps:
+ This setting applies to all users on the device."
+     </string>
+ 
++    <string name="xtra_server">Qualcomm servers</string>
++    <string name="xtra_footer">When GNSS is enabled, Qualcomm XTRA can contact external servers to download satellite data and synchronize time. This can speed up the first location fix. Servers can see your IP address.</string>
+     <string name="pref_gnss_psds_title">Predicted Satellite Data Service (PSDS)</string>
+     <string name="gnss_psds_footer">
+ "If PSDS is turned on, static PSDS information files will be downloaded periodically to improve location resolution speed and accuracy.
+@@ -172,12 +174,9 @@ There are HTTP, HTTPS, DNS, DNS-over-TLS and DNS-over-HTTPS connectivity checks.
+         Doesn’t impact the separate charging mode, which is activated by turning off the device and plugging it in to a charger.
+     </string>
+     <string name="usbc_port_charging_only_title">Charging-only</string>
+-    <string name="usbc_port_charging_only_summary">Turns off all non-charging USB-C port functionality.</string>
++    <string name="usbc_port_charging_only_summary">Disables USB data transfer in both directions. Charging remains available.</string>
+     <string name="usbc_port_charging_only_when_locked_title">Charging-only when locked</string>
+-    <string name="usbc_port_charging_only_when_locked_summary">Enables the charging-only mode when the
+-        device is locked and disables it when the device becomes unlocked. If the port is already
+-        plugged-in at the time when the device becomes locked, then the activation of charging-only
+-        mode will be delayed until the port is disconnected.</string>
++    <string name="usbc_port_charging_only_when_locked_summary">Disables USB data transfer when the device locks, including active connections. Unlock to restore USB data.</string>
+     <string name="usbc_port_charging_only_when_locked_afu_title">Charging-only when locked, except before first unlock</string>
+     <string name="usbc_port_charging_only_when_locked_afu_summary">This mode has the same behavior
+         as the “%1$s” mode, except for an additional exemption for before-first-unlock connections.
+diff --git a/res/values/strings_google.xml b/res/values/strings_google.xml
+index 2e5d5dcd9e8cadd71276fbde46f66c1ab63fb7ad..51372cd2f92e1da504d35e5bea9a1a4c9cd3d85f 100644
+--- a/res/values/strings_google.xml
++++ b/res/values/strings_google.xml
+@@ -1,10 +1,10 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+     <!-- SettingsGoogle -->
+-    <string name="charging_optimization_charge_label"/>
+-    <string name="charging_optimization_reach_limit_charge_label"/>
+-    <string name="charging_optimization_reach_limit_remaining_time_label"/>
+-    <string name="charging_optimization_remaining_time_label"/>
++    <string name="charging_optimization_charge_label">%1$s • Charging limit: 80%%</string>
++    <string name="charging_optimization_reach_limit_charge_label">%1$s • Charge limit reached</string>
++    <string name="charging_optimization_reach_limit_remaining_time_label">Charge limit reached</string>
++    <string name="charging_optimization_remaining_time_label">Charging limit: 80%%</string>
+     <string name="touch_sensitivity_title"/>
+     <string name="touch_sensitivity_summary"/>
+     <string name="charge_cycle_count"/>
+@@ -17,9 +17,9 @@
+     <string name="enable_glanceable_hub_toggle_summary"/>
+ 
+     <!-- SettingsIntelligenceGoogle -->
+-    <string name="charge_limit_indexing_keywords"/>
+-    <string name="charging_optimization_footer_message_charging_limit"/>
+-    <string name="charging_optimization_entry_summary_charge_limit"/>
+-    <string name="charging_optimization_summary_off"/>
+-    <string name="charging_optimization_title"/>
++    <string name="charge_limit_indexing_keywords">battery, charge limit</string>
++    <string name="charging_optimization_footer_message_charging_limit">Charging pauses at %1$s and resumes at 78%%.</string>
++    <string name="charging_optimization_entry_summary_charge_limit">Limit charging to %1$s</string>
++    <string name="charging_optimization_summary_off">Off</string>
++    <string name="charging_optimization_title">Charging limit</string>
+ </resources>
+diff --git a/src/com/android/settings/fuelgauge/BatteryChargingOptimizationFragment.java b/src/com/android/settings/fuelgauge/BatteryChargingOptimizationFragment.java
+index cfc7bc243e2e254f56bc9ea37e39b5f9fba860ba..86ee2eb810c87ac1345753ce45dbf304008d3957 100644
+--- a/src/com/android/settings/fuelgauge/BatteryChargingOptimizationFragment.java
++++ b/src/com/android/settings/fuelgauge/BatteryChargingOptimizationFragment.java
+@@ -18,6 +18,8 @@ public class BatteryChargingOptimizationFragment extends BoolSettingFragment {
+ 
+     @Override
+     protected boolean interceptMainSwitchChange(boolean newValue) {
++        // BatteryService observes the setting and controls the OnePlus charging vote.
++        if (BatteryChargeLimit.isCorvette()) return false;
+         int policy = newValue ?
+                 IGoogleBattery.BatteryChargingPolicy.LONGLIFE :
+                 IGoogleBattery.BatteryChargingPolicy.DEFAULT;
+diff --git a/src/com/android/settings/fuelgauge/BatteryChargingOptimizationPrefController.java b/src/com/android/settings/fuelgauge/BatteryChargingOptimizationPrefController.java
+index eade15ab7e99bf8d5f3583bf74f3f72040f1b773..033c25ffcaeba7a6e3c95a4cee8dfe55c311de2e 100644
+--- a/src/com/android/settings/fuelgauge/BatteryChargingOptimizationPrefController.java
++++ b/src/com/android/settings/fuelgauge/BatteryChargingOptimizationPrefController.java
+@@ -27,7 +27,7 @@ public class BatteryChargingOptimizationPrefController extends BoolSettingFragme
+     }
+ 
+     static int getAvailabilityStatus(Context ctx) {
+-        if (!BatteryChargeLimit.isGoogleDevice()) {
++        if (!BatteryChargeLimit.isGoogleDevice() && !BatteryChargeLimit.isCorvette()) {
+             return UNSUPPORTED_ON_DEVICE;
+         }
+         return ExtSettingControllerHelper.getGlobalSettingAvailability(ctx);
+diff --git a/src/com/android/settings/fuelgauge/BatteryInfo.java b/src/com/android/settings/fuelgauge/BatteryInfo.java
+index 06228d451bd141ae9f04e15a644b22d63d3237f6..098cd851e4aaf5589bbe2fa894f97304c3dc8ea3 100644
+--- a/src/com/android/settings/fuelgauge/BatteryInfo.java
++++ b/src/com/android/settings/fuelgauge/BatteryInfo.java
+@@ -313,7 +313,9 @@ public class BatteryInfo {
+                         BatteryManager.EXTRA_CHARGING_STATUS,
+                         BatteryManager.CHARGING_POLICY_DEFAULT);
+ 
+-        info.isLongLife = chargingPolicy == BatteryManager.CHARGING_POLICY_ADAPTIVE_LONGLIFE;
++        info.isLongLife = chargingPolicy == BatteryManager.CHARGING_POLICY_ADAPTIVE_LONGLIFE
++                || (android.ext.power.BatteryChargeLimit.isCorvette()
++                    && android.ext.power.BatteryChargeLimit.isChargeLimitEnabled(context));
+         info.statusLabel = Utils.getBatteryStatus(context, batteryBroadcast, isCompactStatus);
+         info.batteryStatus =
+                 batteryBroadcast.getIntExtra(
+diff --git a/src/com/android/settings/location/GnssPsdsPrefController.java b/src/com/android/settings/location/GnssPsdsPrefController.java
+index 73279f2d23a0b2c416fc42ba5c0a3cbbd923a137..76e91933f2b98516ca3c3e499dbdb99e1f258a45 100644
+--- a/src/com/android/settings/location/GnssPsdsPrefController.java
++++ b/src/com/android/settings/location/GnssPsdsPrefController.java
+@@ -28,20 +28,29 @@ public class GnssPsdsPrefController extends IntSettingPrefController {
+ 
+         int result = super.getAvailabilityStatus();
+         if (result == AVAILABLE) {
+-            if (psdsType.isEmpty()) {
++            if (psdsType.isEmpty() && !usesXtra()) {
+                 result = UNSUPPORTED_ON_DEVICE;
+             }
+         }
+         return result;
+     }
+ 
++    private boolean usesXtra() {
++        return GnssSettings.getPsdsSetting(mContext) == GnssSettings.XTRA_SETTING;
++    }
++
+     @Override
+     public void addPrefsAfterList(RadioButtonPickerFragment2 fragment, PreferenceScreen screen) {
+-        addFooterPreference(screen, R.string.gnss_psds_footer);
++        addFooterPreference(screen, usesXtra() ? R.string.xtra_footer : R.string.gnss_psds_footer);
+     }
+ 
+     @Override
+     protected void getEntries(Entries entries) {
++        if (usesXtra()) {
++            entries.add(R.string.psds_disabled, GnssSettings.PSDS_DISABLED);
++            entries.add(R.string.xtra_server, GnssSettings.PSDS_SERVER_STANDARD);
++            return;
++        }
+         entries.add(R.string.psds_enabled_grapheneos_server, GnssSettings.PSDS_SERVER_GRAPHENEOS);
+         entries.add(R.string.psds_enabled_standard_server, GnssSettings.PSDS_SERVER_STANDARD);
+         entries.add(R.string.psds_disabled, R.string.psds_disabled_summary, GnssSettings.PSDS_DISABLED);
+diff --git a/src/com/android/settings/security/UsbPortSecurityPrefController.java b/src/com/android/settings/security/UsbPortSecurityPrefController.java
+index 557f73cc83899bec39439166142e44bc11ee1ad1..5a4888f77b5f6d52a4b6f21c5b7490f15b9059b5 100644
+--- a/src/com/android/settings/security/UsbPortSecurityPrefController.java
++++ b/src/com/android/settings/security/UsbPortSecurityPrefController.java
+@@ -48,9 +48,12 @@ public class UsbPortSecurityPrefController extends IntSettingPrefController {
+         boolean pogo = appliesToPogoPins;
+ 
+         Resources res = mContext.getResources();
+-        entries.add(pogo ? R.string.usbc_port_and_pogo_pins_off_title : R.string.usbc_port_off_title,
+-                pogo ? R.string.usbc_port_and_pogo_pins_off_summary : R.string.usbc_port_off_summary,
+-                UsbPortSecurity.MODE_ALL_PORTS_DISABLED);
++        // DWC3 dynamic_disable gates data, but cannot turn off CC or power.
++        if (!"corvette".equals(android.os.Build.DEVICE)) {
++            entries.add(pogo ? R.string.usbc_port_and_pogo_pins_off_title : R.string.usbc_port_off_title,
++                    pogo ? R.string.usbc_port_and_pogo_pins_off_summary : R.string.usbc_port_off_summary,
++                    UsbPortSecurity.MODE_ALL_PORTS_DISABLED);
++        }
+         entries.add(R.string.usbc_port_charging_only_title,
+                 pogo ? R.string.usbc_port_and_pogo_pins_charging_only_summary : R.string.usbc_port_charging_only_summary,
+                 UsbPortSecurity.MODE_CHARGING_ONLY);

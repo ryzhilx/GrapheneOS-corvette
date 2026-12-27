@@ -1,5 +1,45 @@
 Base: 7bd69b2386513c122654246ce47ee84a3b73f0c0
 
+diff --git a/core/java/android/ext/power/BatteryChargeLimit.java b/core/java/android/ext/power/BatteryChargeLimit.java
+index 696447a46d14bb8ac579a9424cf6380d962138ac..2d89c405a6be42f0c16302d02a17a3db3776453d 100644
+--- a/core/java/android/ext/power/BatteryChargeLimit.java
++++ b/core/java/android/ext/power/BatteryChargeLimit.java
+@@ -19,12 +19,16 @@ public class BatteryChargeLimit {
+     }
+ 
+     public static boolean isChargeLimitEnabled(Context context) {
+-        if (!isGoogleDevice()) {
++        if (!isGoogleDevice() && !isCorvette()) {
+             return false;
+         }
+         return SETTING.get(context);
+     }
+ 
++    public static boolean isCorvette() {
++        return "corvette".equals(Build.DEVICE) && "OnePlus".equals(Build.MANUFACTURER);
++    }
++
+     public static boolean isGoogleDevice() {
+         return "Google".equals(Build.MANUFACTURER);
+     }
+diff --git a/core/java/android/ext/settings/GnssSettings.java b/core/java/android/ext/settings/GnssSettings.java
+index 996b0b9f67498f0ce3bf18b8f5faf818dce17a3a..8618807bb3c24aa971548093059bfb909535410a 100644
+--- a/core/java/android/ext/settings/GnssSettings.java
++++ b/core/java/android/ext/settings/GnssSettings.java
+@@ -28,7 +28,13 @@ public class GnssSettings {
+             PSDS_SERVER_GRAPHENEOS, PSDS_SERVER_STANDARD, PSDS_DISABLED // valid values
+     );
+ 
++    // Keep consent separate from the historical Android PSDS server selection.
++    public static final IntSetting XTRA_SETTING = new IntSetting(
++            Setting.Scope.GLOBAL, "corvette_xtra", PSDS_DISABLED,
++            PSDS_SERVER_STANDARD, PSDS_DISABLED);
++
+     public static IntSetting getPsdsSetting(Context ctx) {
++        if ("corvette".equals(android.os.Build.DEVICE)) return XTRA_SETTING;
+         return STANDARD_PSDS_SETTING;
+     }
+ 
 diff --git a/packages/SettingsLib/DisplayUtils/src/com/android/settingslib/display/BrightnessUtils.java b/packages/SettingsLib/DisplayUtils/src/com/android/settingslib/display/BrightnessUtils.java
 index 66ed10433459d6c981c6d2098de5d055b0ef617b..9608238658143e5b529eb50a60b74300fd642ef0 100644
 --- a/packages/SettingsLib/DisplayUtils/src/com/android/settingslib/display/BrightnessUtils.java
@@ -114,6 +154,250 @@ index 41da74d421fb5cd408c7de7579d8eb722c622184..cf50e5927f55203404360a5d1a83f6ea
          mOnFingerDown = true;
          mFingerprintManager.onPointerDown(requestId, mSensorProps.sensorId, pointerId, x, y,
                  minor, major, orientation, time, gestureStart, isAod);
+diff --git a/packages/SystemUI/res/values-ru/strings.xml b/packages/SystemUI/res/values-ru/strings.xml
+index c85b42e46190caebfb6a486f2553e585d0ef65c8..707716d0e38669c4b7889c47ae7cda21bd7ff92c 100644
+--- a/packages/SystemUI/res/values-ru/strings.xml
++++ b/packages/SystemUI/res/values-ru/strings.xml
+@@ -2043,4 +2043,7 @@
+     <string name="personal_context_feedback_message" msgid="722362607133060455">"Хотите отправить отзыв о подсказке в приложении \"<xliff:g id="APP_NAME">%1$s</xliff:g>\"?"</string>
+     <string name="personal_context_feedback_send" msgid="1221592971952195234">"Отправить отзыв"</string>
+     <string name="personal_context_feedback_dont_send" msgid="5525747135560216451">"Не отправлять"</string>
++    <string name="keyguard_indication_charging_time_charge_limit">%2$s • Лимит заряда: 80%%</string>
++    <string name="keyguard_indication_charging_time_charge_limit_v1">%2$s • Лимит заряда: 80%%</string>
++    <string name="keyguard_indication_charging_time_reach_charge_limit">%1$s • Достигнут лимит заряда</string>
+ </resources>
+diff --git a/packages/SystemUI/res/values/strings_google.xml b/packages/SystemUI/res/values/strings_google.xml
+index ad71966dc2bbf77662b1e2905c46d9ca279e9c3a..c137a8c8a5b285c8ecf95484c596808c9e141efb 100644
+--- a/packages/SystemUI/res/values/strings_google.xml
++++ b/packages/SystemUI/res/values/strings_google.xml
+@@ -1,8 +1,8 @@
+ <?xml version="1.0" encoding="utf-8"?>
+ <resources>
+-    <string name="keyguard_indication_charging_time_charge_limit"/>
+-    <string name="keyguard_indication_charging_time_charge_limit_v1"/>
+-    <string name="keyguard_indication_charging_time_reach_charge_limit"/>
++    <string name="keyguard_indication_charging_time_charge_limit">%2$s • Charging limit: 80%%</string>
++    <string name="keyguard_indication_charging_time_charge_limit_v1">%2$s • Charging limit: 80%%</string>
++    <string name="keyguard_indication_charging_time_reach_charge_limit">%1$s • Charge limit reached</string>
+     <string name="battery_management_action"/>
+     <string name="battery_replacement_early_notify_des"/>
+     <string name="battery_replacement_notify_des"/>
+diff --git a/packages/SystemUI/src/com/android/systemui/BootReceiver.java b/packages/SystemUI/src/com/android/systemui/BootReceiver.java
+index 63a85c18f3ed9faf0fdeb96ae3c36f5f424324a6..1df6d6c3e72148c3c5191257ffda8df4b912dad6 100644
+--- a/packages/SystemUI/src/com/android/systemui/BootReceiver.java
++++ b/packages/SystemUI/src/com/android/systemui/BootReceiver.java
+@@ -20,7 +20,7 @@ public class BootReceiver extends BroadcastReceiver {
+             return;
+         }
+ 
+-        if (BatteryChargeLimit.isChargeLimitEnabled(context)) {
++        if (BatteryChargeLimit.isGoogleDevice() && BatteryChargeLimit.isChargeLimitEnabled(context)) {
+             setChargingPolicy(IGoogleBattery.BatteryChargingPolicy.LONGLIFE);
+         }
+     }
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/pipeline/mobile/data/repository/prod/MobileConnectionRepositoryImpl.kt b/packages/SystemUI/src/com/android/systemui/statusbar/pipeline/mobile/data/repository/prod/MobileConnectionRepositoryImpl.kt
+index 71ebedb9e3e06452d12b366cbb9eb0589e0348f0..a0ca0f7ac5a461dd46eb4da3acb21c1a67f02a12 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/pipeline/mobile/data/repository/prod/MobileConnectionRepositoryImpl.kt
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/pipeline/mobile/data/repository/prod/MobileConnectionRepositoryImpl.kt
+@@ -174,7 +174,7 @@ class MobileConnectionRepositoryImpl(
+                             networkType: Int,
+                         ) {
+                             logger.logOnDataConnectionStateChanged(dataState, networkType, subId)
+-                            trySend(CallbackEvent.OnDataConnectionStateChanged(dataState))
++                            trySend(CallbackEvent.OnDataConnectionStateChanged(dataState, networkType))
+                         }
+ 
+                         override fun onDisplayInfoChanged(
+@@ -306,20 +306,26 @@ class MobileConnectionRepositoryImpl(
+ 
+     override val resolvedNetworkType =
+         callbackEvents
+-            .mapNotNull { it.onDisplayInfoChanged }
+-            .map {
+-                if (it.telephonyDisplayInfo.overrideNetworkType != OVERRIDE_NETWORK_TYPE_NONE) {
++            .map { state ->
++                val displayInfo = state.onDisplayInfoChanged?.telephonyDisplayInfo
++                val overrideNetworkType = displayInfo?.overrideNetworkType
++                if (overrideNetworkType != null &&
++                    overrideNetworkType != OVERRIDE_NETWORK_TYPE_NONE
++                ) {
+                     OverrideNetworkType(
+-                        mobileMappingsProxy.toIconKeyOverride(
+-                            it.telephonyDisplayInfo.overrideNetworkType
+-                        )
+-                    )
+-                } else if (it.telephonyDisplayInfo.networkType != NETWORK_TYPE_UNKNOWN) {
+-                    DefaultNetworkType(
+-                        mobileMappingsProxy.toIconKey(it.telephonyDisplayInfo.networkType)
++                        mobileMappingsProxy.toIconKeyOverride(overrideNetworkType)
+                     )
+                 } else {
+-                    UnknownNetworkType
++                    val networkType =
++                        displayInfo
++                            ?.networkType
++                            ?.takeIf { it != NETWORK_TYPE_UNKNOWN }
++                            ?: state.onDataConnectionStateChanged?.networkType
++                    if (networkType != null && networkType != NETWORK_TYPE_UNKNOWN) {
++                        DefaultNetworkType(mobileMappingsProxy.toIconKey(networkType))
++                    } else {
++                        UnknownNetworkType
++                    }
+                 }
+             }
+             .stateIn(scope, SharingStarted.WhileSubscribed(), UnknownNetworkType)
+@@ -529,7 +535,7 @@ sealed interface CallbackEvent {
+ 
+     data class OnDataActivity(val direction: Int) : CallbackEvent
+ 
+-    data class OnDataConnectionStateChanged(val dataState: Int) : CallbackEvent
++    data class OnDataConnectionStateChanged(val dataState: Int, val networkType: Int) : CallbackEvent
+ 
+     data class OnDataEnabledChanged(val enabled: Boolean) : CallbackEvent
+ 
+diff --git a/packages/SystemUI/src/com/android/systemui/statusbar/pipeline/mobile/data/repository/prod/MobileConnectionRepositoryKairosImpl.kt b/packages/SystemUI/src/com/android/systemui/statusbar/pipeline/mobile/data/repository/prod/MobileConnectionRepositoryKairosImpl.kt
+index d16adcb033f78a78ccad632164e42f606507e450..e45778153d94088baaddbde095e98759375ab2ea 100644
+--- a/packages/SystemUI/src/com/android/systemui/statusbar/pipeline/mobile/data/repository/prod/MobileConnectionRepositoryKairosImpl.kt
++++ b/packages/SystemUI/src/com/android/systemui/statusbar/pipeline/mobile/data/repository/prod/MobileConnectionRepositoryKairosImpl.kt
+@@ -52,6 +52,7 @@ import com.android.systemui.kairos.State
+ import com.android.systemui.kairos.Transactional
+ import com.android.systemui.kairos.awaitClose
+ import com.android.systemui.kairos.coalescingEvents
++import com.android.systemui.kairos.combine
+ import com.android.systemui.kairos.conflatedEvents
+ import com.android.systemui.kairos.map
+ import com.android.systemui.kairos.mapNotNull
+@@ -188,7 +189,7 @@ constructor(
+                             networkType: Int,
+                         ) {
+                             logger.logOnDataConnectionStateChanged(dataState, networkType, subId)
+-                            emit(CallbackEvent.OnDataConnectionStateChanged(dataState))
++                            emit(CallbackEvent.OnDataConnectionStateChanged(dataState, networkType))
+                         }
+ 
+                         override fun onDisplayInfoChanged(
+@@ -354,8 +355,18 @@ constructor(
+                 )
+         }
+ 
++    private val dataConnectionNetworkType: State<Int> =
++        builder.buildState {
++            callbackEvents
++                .mapNotNull { it.onDataConnectionStateChanged?.networkType }
++                .holdState(
++                    NETWORK_TYPE_UNKNOWN,
++                    nameTag("MobileConnectionRepositoryKairosImpl.dataConnectionNetworkType"),
++                )
++        }
++
+     override val resolvedNetworkType: State<ResolvedNetworkType> =
+-        telephonyDisplayInfo.map { displayInfo ->
++        combine(telephonyDisplayInfo, dataConnectionNetworkType) { displayInfo, dataNetworkType ->
+             displayInfo
+                 ?.overrideNetworkType
+                 ?.takeIf { it != OVERRIDE_NETWORK_TYPE_NONE }
+@@ -364,6 +375,9 @@ constructor(
+                     ?.networkType
+                     ?.takeIf { it != NETWORK_TYPE_UNKNOWN }
+                     ?.let { DefaultNetworkType(mobileMappingsProxy.toIconKey(it)) }
++                ?: dataNetworkType
++                    .takeIf { it != NETWORK_TYPE_UNKNOWN }
++                    ?.let { DefaultNetworkType(mobileMappingsProxy.toIconKey(it)) }
+                 ?: UnknownNetworkType
+         }
+ 
+diff --git a/services/core/java/com/android/server/BatteryService.java b/services/core/java/com/android/server/BatteryService.java
+index 8da933f06467d48b5c8a1b4bf7311f690ca24268..72c1a685904a90f5f27afa0bdb1f76068f1fa40e 100644
+--- a/services/core/java/com/android/server/BatteryService.java
++++ b/services/core/java/com/android/server/BatteryService.java
+@@ -35,6 +35,7 @@ import android.app.AppOpsManager;
+ import android.app.BroadcastOptions;
+ import android.content.ContentResolver;
+ import android.content.Context;
++import android.ext.power.BatteryChargeLimit;
+ import android.content.Intent;
+ import android.content.pm.PackageManager;
+ import android.content.pm.PackageManagerInternal;
+@@ -574,10 +575,67 @@ public final class BatteryService extends SystemService {
+                         Settings.Global.LOW_POWER_MODE_TRIGGER_LEVEL),
+                         false, obs, UserHandle.USER_ALL);
+                 updateBatteryWarningLevelLocked();
++                if (BatteryChargeLimit.isCorvette()) {
++                    final Handler chargeHandler = com.android.internal.os.BackgroundThread.getHandler();
++                    mCorvetteChargeHandler = chargeHandler;
++                    resolver.registerContentObserver(Settings.Global.getUriFor(
++                            Settings.Global.BATTERY_CHARGE_LIMIT), false,
++                            new ContentObserver(chargeHandler) {
++                                @Override
++                                public void onChange(boolean selfChange) {
++                                    applyCorvetteChargeLimit();
++                                }
++                            }, UserHandle.USER_ALL);
++                    chargeHandler.post(mCorvetteChargeUpdate);
++                }
+             }
+         }
+     }
+ 
++    // Only the real Health HAL changes this value; ignore simulated dumpsys levels.
++    private volatile int mCorvetteBatteryLevel = -1;
++    private volatile Handler mCorvetteChargeHandler;
++    private final Runnable mCorvetteChargeUpdate = this::applyCorvetteChargeLimit;
++
++    private void applyCorvetteChargeLimit() {
++        mCorvetteChargeHandler.removeCallbacks(mCorvetteChargeUpdate);
++        final int level = mCorvetteBatteryLevel;
++        // MMI is shared with OnePlus diagnostics. Record our vote across a
++        // system_server restart, but never carry ownership across a reboot.
++        final String owner = "sys.corvette.charge_paused";
++        final var node = java.nio.file.Paths.get(
++                "/sys/devices/virtual/oplus_chg/battery/mmi_charging_enable");
++        try {
++            final boolean limit = BatteryChargeLimit.isChargeLimitEnabled(mContext);
++            final boolean ours = SystemProperties.getBoolean(owner, false);
++            if (!limit && !ours) return;
++            if (limit && (level < 0 || level > 100)) return;
++            final String current = android.os.FileUtils.readTextFile(node.toFile(), 16, null).trim();
++            if (!"1".equals(current) && !"0".equals(current)) {
++                throw new java.io.IOException("Unexpected MMI charging state: " + current);
++            }
++            if ("0".equals(current) && !ours) return;
++            // Hold at 80%, resume at 78%. Removing this vote preserves thermal limits.
++            final int threshold = BatteryChargeLimit.CHARGE_LEVEL;
++            final boolean pause = limit && (level >= threshold
++                    || (ours && level > threshold - 2));
++            final String wanted = pause ? "0" : "1";
++            if (!wanted.equals(current)) {
++                try (var out = new java.io.FileOutputStream(node.toFile())) {
++                    if (pause && !ours) SystemProperties.set(owner, "1");
++                    out.write(pause ? '0' : '1');
++                }
++                if (!wanted.equals(android.os.FileUtils.readTextFile(node.toFile(), 16, null).trim())) {
++                    throw new java.io.IOException("MMI charging vote was not applied");
++                }
++            }
++            if (!pause && ours) SystemProperties.set(owner, "0");
++        } catch (java.io.IOException | RuntimeException e) {
++            Slog.e(TAG, "Cannot apply OnePlus charge limit", e);
++            mCorvetteChargeHandler.postDelayed(mCorvetteChargeUpdate, 30000);
++        }
++    }
++
+     private void registerHealthCallback() {
+         traceBegin("HealthInitWrapper");
+         // IHealth is lazily retrieved.
+@@ -762,6 +820,11 @@ public final class BatteryService extends SystemService {
+     @VisibleForTesting
+     public void update(android.hardware.health.HealthInfo info) {
+         traceBegin("HealthInfoUpdate");
++        if (BatteryChargeLimit.isCorvette()) {
++            mCorvetteBatteryLevel = info.batteryLevel;
++            final Handler handler = mCorvetteChargeHandler;
++            if (handler != null) handler.post(mCorvetteChargeUpdate);
++        }
+ 
+         Trace.traceCounter(
+                 Trace.TRACE_TAG_POWER, "BatteryChargeCounter", info.batteryChargeCounterUah);
 diff --git a/services/core/java/com/android/server/camera/CameraServiceProxy.java b/services/core/java/com/android/server/camera/CameraServiceProxy.java
 index bf5e2ab861aa04862df32984fec48fac1c902daf..619a17c15ddd0c064eb4944b88ac47e2c571fa65 100644
 --- a/services/core/java/com/android/server/camera/CameraServiceProxy.java
@@ -163,6 +447,43 @@ index bf5e2ab861aa04862df32984fec48fac1c902daf..619a17c15ddd0c064eb4944b88ac47e2
 +        Context context = mContext.createContextAsUser(to.getUserHandle(), 0);
 +        context.registerReceiver(mIntentReceiver, filter);
 +        mProfileReceiverContext = context;
+     }
+ 
+     /**
+diff --git a/services/core/java/com/android/server/location/gnss/GnssLocationProvider.java b/services/core/java/com/android/server/location/gnss/GnssLocationProvider.java
+index 46a3f19b1a033d7e71595d3c79116c40ecb2494c..e3c18857d3cc10e75f586ec06baf5c6a14b3e4d4 100644
+--- a/services/core/java/com/android/server/location/gnss/GnssLocationProvider.java
++++ b/services/core/java/com/android/server/location/gnss/GnssLocationProvider.java
+@@ -516,6 +516,9 @@ public class GnssLocationProvider extends AbstractLocationProvider implements
+             };
+ 
+             GnssSettings.STANDARD_PSDS_SETTING.registerObserver(mContext, mHandler, psdsSettingObserver);
++        } else if (GnssSettings.getPsdsSetting(mContext) == GnssSettings.XTRA_SETTING) {
++            GnssSettings.XTRA_SETTING.registerObserver(mContext, mHandler, s -> updateXtra());
++            updateXtra();
+         }
+     }
+ 
+@@ -902,10 +905,22 @@ public class GnssLocationProvider extends AbstractLocationProvider implements
+         return GNSS_POSITION_MODE_STANDALONE;
+     }
+ 
++    private void updateXtra() {
++        if (GnssSettings.getPsdsSetting(mContext) != GnssSettings.XTRA_SETTING) return;
++        boolean enable = isGpsEnabled() && GnssSettings.XTRA_SETTING.get(mContext)
++                == GnssSettings.PSDS_SERVER_STANDARD;
++        try {
++            SystemProperties.set("sys.xtra.enabled", enable ? "1" : "0");
++        } catch (RuntimeException e) {
++            Slog.e(TAG, "Cannot change Qualcomm XTRA state", e);
++        }
++    }
++
+     private void setGpsEnabled(boolean enabled) {
+         synchronized (mLock) {
+             mGpsEnabled = enabled;
+         }
++        updateXtra();
      }
  
      /**
@@ -230,6 +551,42 @@ index ff260052b1c2e52aabd50bf9062fac8b69dfcf11..aa3cb64436c92f689047f6a57bc1b991
          startedWakingUp(
                  Display.DEFAULT_DISPLAY_GROUP,
                  PowerManager.WAKE_REASON_UNKNOWN,
+diff --git a/services/core/java/com/android/server/policy/keyguard/UsbPortSecurityHooks.java b/services/core/java/com/android/server/policy/keyguard/UsbPortSecurityHooks.java
+index c79a8a23ae7bc51b877f27071ff53c7fec7503d9..8eb5143b3409c6c0fc946d21ede698cf4b656b15 100644
+--- a/services/core/java/com/android/server/policy/keyguard/UsbPortSecurityHooks.java
++++ b/services/core/java/com/android/server/policy/keyguard/UsbPortSecurityHooks.java
+@@ -73,6 +73,9 @@ public class UsbPortSecurityHooks {
+         Slogf.d(TAG, "initial value of persist.security.usb_mode: %d", initialMode);
+ 
+         switch (initialMode) {
++            case UsbPortSecurity.MODE_ALL_PORTS_DISABLED:
++                setSecurityStateForAllPortsInner(ctx, PortSecurityState.PORTS_DISABLED);
++                break;
+             case UsbPortSecurity.MODE_CHARGING_ONLY:
+             case UsbPortSecurity.MODE_CHARGING_ONLY_WHEN_LOCKED:
+                 setSecurityStateForAllPortsInner(ctx, PortSecurityState.CHARGING_ONLY_IMMEDIATE);
+@@ -319,7 +322,11 @@ public class UsbPortSecurityHooks {
+     private static void setSecurityStateForAllPortsInner(Context ctx, String state) {
+         Slog.d(TAG, "setSecurityStateForAllPorts: " + state);
+ 
+-        setDenyNewUsb2(ctx, !state.equals(PortSecurityState.PORTS_ENABLED));
++        // The PJX110 controller gates host and gadget data together. Its kernel
++        // has no deny_new_usb2 sysctl and cannot defer the cut until unplug.
++        if (!"corvette".equals(android.os.Build.DEVICE)) {
++            setDenyNewUsb2(ctx, !state.equals(PortSecurityState.PORTS_ENABLED));
++        }
+ 
+         try {
+             SystemProperties.set("sys.port_security_mode", state);
+@@ -369,6 +376,8 @@ public class UsbPortSecurityHooks {
+ 
+         boolean delayStateUpdate = false;
+ 
++        // Invalidate any outstanding reconnect from an earlier mode.
++        ++keyguardShowingChangeCount;
+         if (prevValue == UsbPortSecurity.MODE_CHARGING_ONLY && newValue >= UsbPortSecurity.MODE_CHARGING_ONLY_WHEN_LOCKED) {
+             // Turn USB ports off first to trigger reconnection of devices that were connected
+             // in charging-only state. Simply enabling the data path is not enough in some
 diff --git a/services/tests/mockingservicestests/src/com/android/server/camera/CameraServiceProxyTest.java b/services/tests/mockingservicestests/src/com/android/server/camera/CameraServiceProxyTest.java
 index 0bc64f149e4347571f785476561befb840c92381..0b09c8465a2227acdbd9da0cb3ed3685a794678d 100644
 --- a/services/tests/mockingservicestests/src/com/android/server/camera/CameraServiceProxyTest.java

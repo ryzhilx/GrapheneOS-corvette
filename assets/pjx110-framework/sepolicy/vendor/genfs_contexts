@@ -1,0 +1,6 @@
+# Kernel 6.1 matches prefixes. Keep ddr_type outside the Performance HAL grant.
+genfscon proc /devinfo/ddr_type       u:object_r:vendor_proc_corvette_ddr_type:s0
+genfscon proc /devinfo/ddr            u:object_r:vendor_proc_corvette_memory_info:s0
+genfscon proc /devinfo/ufs            u:object_r:vendor_proc_corvette_memory_info:s0
+genfscon proc /devinfo/ufs_version    u:object_r:vendor_proc_corvette_memory_info:s0
+genfscon proc /devinfo/ufsplus_status u:object_r:vendor_proc_corvette_memory_info:s0

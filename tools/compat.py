@@ -10,6 +10,17 @@ from sources import HERE, MANIFEST
 PATCHES = HERE.parent / "patches"
 
 
+def disable_xtra(data):
+    # Both IZat launchers can start Qualcomm's independent network downloader.
+    prefix = b"PROCESS_NAME=xtra-daemon\nPROCESS_ARGUMENT=\nPROCESS_STATE="
+    if data.count(prefix) != 1:
+        raise ValueError("Unexpected XTRA launcher configuration")
+    data = data.replace(prefix + b"ENABLED\n", prefix + b"DISABLED\n")
+    if prefix + b"DISABLED\n" not in data:
+        raise ValueError("Unknown XTRA process state")
+    return data
+
+
 def pending_patches(top):
     pending = []
     tracked = subprocess.check_output(["git", "-C", PATCHES, "ls-files", "--", "*.patch"],
@@ -107,8 +118,18 @@ def apply(top):
     if hashlib.sha256(product).hexdigest() != "a026562ed03bb65f54d5ab43520c274409a4e25f84bf8e150471387c785ca57e":
         raise ValueError("Local changes in " + str(vendor_mk))
 
+    configs = {}
+    for partition in ("vendor", "odm"):
+        path = vendor_mk.parent / "proprietary" / partition / "etc/izat.conf"
+        data = path.read_bytes()
+        updated = disable_xtra(data)
+        if data != updated:
+            configs[path] = updated
+
     for repo, patch in patches:
         subprocess.run(["git", "-C", repo, "apply", "--whitespace=nowarn", patch], check=True)
+    for path, data in configs.items():
+        path.write_bytes(data)
     if current != product:
         vendor_mk.write_bytes(product)
     for path, data in assets.items():

@@ -6,7 +6,7 @@ import subprocess
 import sys
 import tempfile
 
-from compat import PATCHES, apply, pending_patches
+from compat import PATCHES, apply, disable_xtra, pending_patches
 
 
 def git(repo, *args):
@@ -38,14 +38,31 @@ def check(top, tmp):
         "prebuilts/misc/protobuf_vendorcompat/Android.bp",
         "vendor/oneplus/sm8650-common/Android.bp",
         "vendor/oneplus/sm8650-common/sm8650-common-vendor.mk",
+        "vendor/oneplus/sm8650-common/proprietary/vendor/etc/izat.conf",
+        "vendor/oneplus/sm8650-common/proprietary/odm/etc/izat.conf",
         "vendor/oneplus/sm8650-common/proprietary/vendor/etc/vintf/manifest/android.hardware.drm-service.xml",
         "vendor/oneplus/corvette/proprietary/odm/etc/init/hw/init.oplus.display.rc",
     ):
         (tmp / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(top / name, tmp / name)
+        if name.endswith("/izat.conf"):
+            path = tmp / name
+            expected[path] = disable_xtra(path.read_bytes())
+            path.write_bytes(expected[path].replace(
+                b"PROCESS_NAME=xtra-daemon\nPROCESS_ARGUMENT=\nPROCESS_STATE=DISABLED\n",
+                b"PROCESS_NAME=xtra-daemon\nPROCESS_ARGUMENT=\nPROCESS_STATE=ENABLED\n"))
     pending = pending_patches(tmp)
     apply(tmp)
     apply(tmp)
+    # genfs_contexts in the copied assets references types defined by the
+    # hardware/oplus patch. A checkout can hide a missing policy hunk.
+    memory_policy = tmp / "hardware/oplus/sepolicy/qti/vendor/hal_oplus_performance_aidl.te"
+    if memory_policy not in expected:
+        raise ValueError("Missing Performance policy in hardware/oplus.patch")
+    contexts = tmp / "vendor/oneplus/pjx110-framework/sepolicy/vendor/genfs_contexts"
+    for label in set(re.findall(r"u:object_r:(vendor_proc_corvette_\w+):s0", contexts.read_text())):
+        if f"type {label}," not in memory_policy.read_text():
+            raise ValueError(f"Missing Performance proc type: {label}")
     for path in (tmp / "vendor/oneplus/pjx110-framework").rglob("*"):
         if path.is_file():
             expected[path] = (top / path.relative_to(tmp)).read_bytes()

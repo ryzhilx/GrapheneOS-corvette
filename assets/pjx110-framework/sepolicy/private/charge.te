@@ -1,0 +1,2 @@
+system_internal_prop(corvette_charge_prop)
+set_prop(system_server, corvette_charge_prop)

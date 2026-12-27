@@ -1,0 +1,187 @@
+Base: 12c947d8b27d1f4d0f93a05727917e280994d93d
+
+diff --git a/hal/Usb.cpp b/hal/Usb.cpp
+index 9f1c9bce28b2c05c8c2657afe3cf0f09c15aa597..be192f451bf9efb96524c920f046a4fd42c6dc84 100644
+--- a/hal/Usb.cpp
++++ b/hal/Usb.cpp
+@@ -37,6 +37,7 @@
+ #include <regex>
+ #include <stdio.h>
+ #include <sys/eventfd.h>
++#include <sys/system_properties.h>
+ #include <sys/types.h>
+ #include <thread>
+ #include <unistd.h>
+@@ -113,6 +114,69 @@ static void getUsbControllerPath(std::string &controllerPath) {
+   }
+ }
+ 
++// GrapheneOS sends the combined lock-screen and device-policy decision through
++// this property. Start closed, including on a HAL restart. Only an explicit
++// ports_enabled may open the controller. Never block a Binder thread on DWC3.
++void Usb::watchPortSecurity() {
++  constexpr auto policy = "sys.port_security_mode";
++  const std::string path = mDevicePath + "dynamic_disable";
++  bool failureReported = false;
++  for (;;) {
++    const prop_info* info = __system_property_find(policy);
++    uint32_t serial = 0;
++    if (info) {
++      __system_property_read_callback(
++          info,
++          [](void* out, const char*, const char*, uint32_t value) {
++            *static_cast<uint32_t*>(out) = value;
++          },
++          &serial);
++    }
++    {
++      std::unique_lock lock(mLock);
++      const bool disable = GetProperty(policy, "") != "ports_enabled";
++      const auto wanted = disable ? UsbDataStatus::DISABLED_FORCE : UsbDataStatus::ENABLED;
++      if (wanted != mDataStatus) {
++        // DWC3 can wait for low power mode. Keep status queries responsive
++        // while preventing enableUsbData() from writing the same node.
++        mPolicyWritePending = true;
++        mDataStatus = UsbDataStatus::UNKNOWN;
++        lock.unlock();
++        const bool ok = WriteStringToFile(disable ? "1" : "0", path);
++        if (!ok) {
++          PLOG(ERROR) << "Cannot apply USB data policy at " << path;
++        }
++        lock.lock();
++        mPolicyWritePending = false;
++        // A lock or unlock may have arrived while the driver was busy.
++        // Reapply the latest decision before publishing a stale state.
++        if (disable != (GetProperty(policy, "") != "ports_enabled")) continue;
++        if (ok) mDataStatus = wanted;
++        if (mCallback && (ok || !failureReported)) {
++          std::vector<PortStatus> ports;
++          auto status = getPortStatusHelper(ports, mContaminantStatusPath);
++          if (!mCallback->notifyPortStatusChange(ports, status).isOk()) {
++            ALOGE("Cannot publish USB data policy");
++          } else {
++            failureReported = !ok;
++          }
++        }
++        if (!ok) {
++          lock.unlock();
++          std::this_thread::sleep_for(std::chrono::seconds(1));
++          continue;
++        }
++      }
++    }
++    if (info) {
++      uint32_t next;
++      __system_property_wait(info, serial, &next, nullptr);
++    } else {
++      ::android::base::WaitForPropertyCreation(policy);
++    }
++  }
++}
++
+ ScopedAStatus Usb::enableUsbData(const std::string &in_portName, bool in_enable,
+                                  int64_t in_transactionId) {
+   std::scoped_lock lock(mLock);
+@@ -120,6 +184,11 @@ ScopedAStatus Usb::enableUsbData(const std::string &in_portName, bool in_enable,
+   std::string dwcDriver = "";
+   int ret;
+ 
++  if (mPolicyWritePending ||
++      (in_enable && GetProperty("sys.port_security_mode", "") != "ports_enabled")) {
++    status = Status::ERROR;
++    goto out;
++  }
+   ALOGI("enableUsbData in_enable: %d", in_enable);
+   getUsbControllerPath(dwcDriver);
+   if (dwcDriver == "") {
+@@ -168,7 +237,7 @@ ScopedAStatus Usb::enableUsbData(const std::string &in_portName, bool in_enable,
+     }
+   }
+ 
+-  usbDataDisabled = !in_enable;
++  mDataStatus = in_enable ? UsbDataStatus::ENABLED : UsbDataStatus::DISABLED_FORCE;
+ 
+ out:
+   if (mCallback) {
+@@ -622,18 +691,16 @@ Status Usb::getPortStatusHelper(std::vector<PortStatus> &currentPortStatus,
+ 
+       status.supportedModes.push_back(PortMode::DRP);
+       status.supportedModes.push_back(PortMode::AUDIO_ACCESSORY);
+-      status.usbDataStatus.push_back(usbDataDisabled
+-                                         ? UsbDataStatus::DISABLED_FORCE
+-                                         : UsbDataStatus::ENABLED);
++      status.usbDataStatus.push_back(mDataStatus);
+ 
+       status.powerTransferLimited = limitedPower;
+ 
+       ALOGI(
+           "%d:%s connected:%d canChangeMode:%d canChangeData:%d "
+           "canChangePower:%d "
+-          "usbDataDisabled:%d, powerTransferLimited:%d",
++          "usbDataStatus:%d, powerTransferLimited:%d",
+           i, portName.c_str(), connected, status.canChangeMode,
+-          status.canChangeDataRole, status.canChangePowerRole, usbDataDisabled,
++          status.canChangeDataRole, status.canChangePowerRole, static_cast<int>(mDataStatus),
+           limitedPower);
+ 
+       status.supportsEnableContaminantPresenceProtection = false;
+@@ -1447,6 +1514,7 @@ int main() {
+       GetProperty(USB_DEVICE_PROP, "a600000.ssusb"),
+       GetProperty(USB_CONTROLLER_PROP, "a600000.dwc3"));
+ 
++  std::thread([usb] { usb->watchPortSecurity(); }).detach();
+   const std::string instance = std::string(Usb::descriptor) + "/default";
+   binder_status_t status =
+       AServiceManager_addService(usb->asBinder().get(), instance.c_str());
+diff --git a/hal/Usb.h b/hal/Usb.h
+index 78bec21e3d5734c2942b287a345ae6f3fc8f0ece..39b4ac5b3e9fe4f54596a1580f20d1462d70d9b8 100644
+--- a/hal/Usb.h
++++ b/hal/Usb.h
+@@ -28,6 +28,7 @@
+ 
+ #include <aidl/android/hardware/usb/BnUsb.h>
+ #include <aidl/android/hardware/usb/BnUsbCallback.h>
++#include <aidl/android/hardware/usb/UsbDataStatus.h>
+ #include <android-base/unique_fd.h>
+ #include <utils/Log.h>
+ 
+@@ -72,7 +73,7 @@ struct Usb : public BnUsb {
+                              const std::string& contaminantStatusPath);
+ 
+   std::shared_ptr<IUsbCallback> mCallback;
+-  // Protects mCallback variable
++  // Protects mCallback and USB data state.
+   std::mutex mLock;
+   // Protects roleSwitch operation
+   std::mutex mRoleSwitchLock;
+@@ -85,7 +86,7 @@ struct Usb : public BnUsb {
+   // Variable to indicate presence or absence or contaminant
+   bool mContaminantPresence;
+   // Variable to indicate presence or absence of wakeup node
+-  bool mIgnoreWakeup;
++  bool mIgnoreWakeup = false;
+   // Configuration descriptor for MaxPower
+   std::string mMaxPower;
+   // Configuration descriptor for bmAttributes
+@@ -95,15 +96,16 @@ struct Usb : public BnUsb {
+   // Path to get the status of contaminant presence
+   std::string mContaminantStatusPath;
+   // USB bus reset recovery active
+-  int usbResetRecov;
+-  // USB data disabled
+-  bool usbDataDisabled;
++  int usbResetRecov = 0;
++  UsbDataStatus mDataStatus = UsbDataStatus::UNKNOWN;
++  bool mPolicyWritePending = false;
++  void watchPortSecurity();
+   // Limit power transfer
+-  bool limitedPower;
++  bool limitedPower = false;
+   // List of connected HID USB devices
+   std::list<std::string> hidDevs;
+   // USB power brick connection status
+-  bool powerBrickConnected;
++  bool powerBrickConnected = false;
+ 
+  private:
+   std::thread mPoll;
