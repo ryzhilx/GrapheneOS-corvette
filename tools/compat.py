@@ -5,6 +5,9 @@ import subprocess
 import sys
 import xml.etree.ElementTree as ET
 from sources import HERE, MANIFEST
+from checks.touch import TOUCH_RC, harden_touch
+from checks.cne import CNE_XML, restrict_cne
+from checks.qualcomm import disable_xtwifi, exclude_qcc_libs
 
 
 PATCHES = HERE.parent / "patches"
@@ -25,8 +28,11 @@ def pending_patches(top):
     pending = []
     tracked = subprocess.check_output(["git", "-C", PATCHES, "ls-files", "--", "*.patch"],
                                       text=True).splitlines()
-    if not tracked:
-        raise ValueError("Missing project patches")
+    present = {p.relative_to(PATCHES).as_posix() for p in PATCHES.rglob("*.patch")}
+    if present != set(tracked):
+        raise ValueError("Patch files differ from Git: " + repr(sorted(present ^ set(tracked))))
+    if "system/netd.patch" not in tracked:
+        raise ValueError("Missing required system/netd.patch")
     for relative in tracked:
         patch = PATCHES / relative
         repo = top / patch.relative_to(PATCHES).with_suffix("")
@@ -115,14 +121,24 @@ def apply(top):
     if hashlib.sha256(product).hexdigest() == "8cf7fed60abb0143cc49503706f4e17ea121cd92ad7f088d6f6797ccdb3fcb84":
         product = b"".join(s for s in product.splitlines(keepends=True)
                            if s.strip() != b"android.hardware.drm-service.xml \\")
-    if hashlib.sha256(product).hexdigest() != "a026562ed03bb65f54d5ab43520c274409a4e25f84bf8e150471387c785ca57e":
-        raise ValueError("Local changes in " + str(vendor_mk))
+    product = exclude_qcc_libs(product)
 
     configs = {}
+    cne = vendor_mk.parent / "proprietary/vendor" / CNE_XML
+    data = cne.read_bytes()
+    updated = restrict_cne(data)
+    if updated != data:
+        configs[cne] = updated
+    for name in TOUCH_RC:
+        path = vendor_mk.parent / "proprietary/odm/etc/init" / name
+        data = path.read_bytes()
+        updated = harden_touch(name, data)
+        if data != updated:
+            configs[path] = updated
     for partition in ("vendor", "odm"):
         path = vendor_mk.parent / "proprietary" / partition / "etc/izat.conf"
         data = path.read_bytes()
-        updated = disable_xtra(data)
+        updated = disable_xtwifi(partition, disable_xtra(data))
         if data != updated:
             configs[path] = updated
 

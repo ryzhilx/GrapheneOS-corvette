@@ -1,0 +1,176 @@
+Base: 5102d8cffec18650a620fd324ba1996ba0ca491c
+diff --git a/server/NetdHwAidlService.cpp b/server/NetdHwAidlService.cpp
+index 5c038fd91407f3dcb8df87b242167e0fa57b0c12..998ba24bc927571e35362426454c8611e0324245 100644
+--- a/server/NetdHwAidlService.cpp
++++ b/server/NetdHwAidlService.cpp
+@@ -17,6 +17,9 @@
+ #include "NetdHwAidlService.h"
+ #include <android/binder_manager.h>
+ #include <android/binder_process.h>
++#include <android/binder_ibinder_platform.h>
++#include <private/android_filesystem_config.h>
++#include <string_view>
+ #include "Controllers.h"
+ #include "Fwmark.h"
+ #include "NetdHwUtils.h"
+@@ -56,8 +59,9 @@ void NetdHwAidlService::run() {
+     std::shared_ptr<NetdHwAidlService> service = ndk::SharedRefBase::make<NetdHwAidlService>();
+ 
+     const std::string instance = std::string() + NetdHwAidlService::descriptor + "/default";
+-    binder_status_t status =
+-            AServiceManager_addService(service->asBinder().get(), instance.c_str());
++    auto binder = service->asBinder();
++    AIBinder_setRequestingSid(binder.get(), true);
++    binder_status_t status = AServiceManager_addService(binder.get(), instance.c_str());
+     if (status != STATUS_OK) {
+         ALOGE("Failed to register AIDL INetd service. Status: %d.", status);
+         return;
+@@ -190,6 +194,23 @@ ScopedAStatus NetdHwAidlService::setForwardingBetweenInterfaces(const std::strin
+                                                                 bool enable) {
+     std::lock_guard _lock(gCtls->tetherCtrl.lock);
+ 
++    // PJX110 NICM uses policy-based IPsec without an ipsecN interface.
++    // Never pass a platform Wi-Fi interface into generic tethering here.
++    if (inputIfName == "wlan0" && RouteController::isIwlanOutput(outputIfName)) {
++        const char* sid = AIBinder_getCallingSid();
++        if (AIBinder_getCallingUid() != AID_RADIO || !sid ||
++            std::string_view(sid) != "u:r:vendor_nicmd:s0") {
++            ALOGW("IWLAN host rule caller rejected");
++            return ScopedAStatus::fromServiceSpecificError(STATUS_PERMISSION_DENIED);
++        }
++        const int ret = gCtls->netCtrl.setIwlanHostRules(outputIfName.c_str(), enable);
++        if (ret != 0) {
++            ALOGW("IWLAN host rule operation failed: %d", ret);
++            return ScopedAStatus::fromServiceSpecificError(toHalStatus(ret));
++        }
++        return ScopedAStatus::ok();
++    }
++
+     if (!isValidForwardingPair(inputIfName, outputIfName)) {
+         return ScopedAStatus::fromServiceSpecificError(STATUS_INVALID_ARGUMENTS);
+     }
+diff --git a/server/NetworkController.cpp b/server/NetworkController.cpp
+index 0cf4710b4abfbe8afec9dcb8306754de3eb23b64..b44dd492076d5687466fee3a7249c33169b0f947 100644
+--- a/server/NetworkController.cpp
++++ b/server/NetworkController.cpp
+@@ -359,6 +359,18 @@ unsigned NetworkController::getNetworkForInterfaceLocked(const char* interface)
+     return NETID_UNSET;
+ }
+ 
++int NetworkController::setIwlanHostRules(const char* output, bool enable) const {
++    if (!RouteController::isIwlanOutput(output)) return -EINVAL;
++    // Keep ownership stable until the kernel has acknowledged both requests.
++    ScopedRLock lock(mRWLock);
++    if (!isOemNetId(getNetworkForInterfaceLocked(output))) return -EPERM;
++    if (enable) {
++        const auto wifi = getNetworkForInterfaceLocked("wlan0");
++        if (wifi < MIN_NET_ID || wifi > MAX_NET_ID) return -EPERM;
++    }
++    return RouteController::setIwlanHostRules(output, enable);
++}
++
+ unsigned NetworkController::getNetworkForInterface(const char* interface) const {
+     ScopedRLock lock(mRWLock);
+     return getNetworkForInterfaceLocked(interface);
+diff --git a/server/NetworkController.h b/server/NetworkController.h
+index d8821174c6c7c861532db23c6961a1317bac772f..9e989f8c0510ee3388612b563de93d968ab8f6d6 100644
+--- a/server/NetworkController.h
++++ b/server/NetworkController.h
+@@ -104,6 +104,7 @@ public:
+     unsigned getNetworkForUser(uid_t uid) const;
+     unsigned getNetworkForConnect(uid_t uid) const;
+     void getNetworkContext(unsigned netId, uid_t uid, struct android_net_context* netcontext) const;
++    [[nodiscard]] int setIwlanHostRules(const char* output, bool enable) const;
+     unsigned getNetworkForInterface(const char* interface) const;
+     unsigned getNetworkForInterface(const int ifIndex) const;
+     bool isVirtualNetwork(unsigned netId) const;
+diff --git a/server/RouteController.cpp b/server/RouteController.cpp
+index 604c177ad94f527cac051ab8989e8911732849b5..8e71774de6ea2f7cb345d3428926a397155cd35a 100644
+--- a/server/RouteController.cpp
++++ b/server/RouteController.cpp
+@@ -1118,6 +1118,47 @@ int RouteController::modifyDefaultNetwork(uint16_t action, const char* interface
+                         mask.intValue, IIF_LOOPBACK, OIF_NONE, INVALID_UID, INVALID_UID);
+ }
+ 
++// Match only the two fixed inner host routes added by NICM's addRouteToEpdgNetwork.
++// A subsequent default route in the OEM table must never capture other Wi-Fi traffic.
++int RouteController::setIwlanHostRules(const char* output, bool enable) {
++    if (!isIwlanOutput(output)) return -EINVAL;
++    const uint32_t tableId = getRouteTableForInterface(output, false);
++    if (tableId == RT_TABLE_UNSPEC) return -ESRCH;
++    auto update = [tableId](uint8_t family, bool add) -> int {
++        const bool v4 = family == AF_INET;
++        const uint16_t length = v4 ? 4 : 16;
++        uint8_t address[16] = {};
++        if (inet_pton(family, v4 ? "255.0.1.0" : "fd95:d1e:12::", address) != 1) return -EINVAL;
++        char input[8] = "wlan0";  // Six bytes including NUL, padded to four-byte alignment.
++        uint32_t priority = RULE_PRIORITY_TETHERING;
++        uint32_t table = tableId;
++        fib_rule_hdr rule = {};
++        rule.family = family;
++        rule.dst_len = length * 8;
++        rule.action = FR_ACT_TO_TBL;
++        rtattr iif = {U16_RTA_LENGTH(sizeof("wlan0")), FRA_IIFNAME};
++        rtattr dst = {U16_RTA_LENGTH(length), FRA_DST};
++        iovec iov[] = {
++                {nullptr, 0}, {&rule, sizeof(rule)},
++                {&FRATTR_PRIORITY, sizeof(FRATTR_PRIORITY)}, {&priority, sizeof(priority)},
++                {&FRATTR_TABLE, sizeof(FRATTR_TABLE)}, {&table, sizeof(table)},
++                {&iif, sizeof(iif)}, {input, sizeof(input)},
++                {&dst, sizeof(dst)}, {address, length},
++        };
++        const int ret = sendNetlinkRequest(add ? RTM_NEWRULE : RTM_DELRULE,
++                add ? NETLINK_RULE_CREATE_FLAGS | NLM_F_EXCL : NETLINK_REQUEST_FLAGS,
++                iov, ARRAY_SIZE(iov), nullptr);
++        return !add && ret == -ENOENT ? 0 : ret;
++    };
++    const int v4 = update(AF_INET, enable);
++    if (enable && v4 != 0 && v4 != -EEXIST) return v4;
++    const int v6 = update(AF_INET6, enable);
++    if (!enable) return v4 != 0 ? v4 : v6;
++    if (v6 == 0 || v6 == -EEXIST) return 0;
++    if (v4 == 0 && update(AF_INET, false) != 0) ALOGE("IWLAN rule rollback failed");
++    return v6;
++}
++
+ int RouteController::modifyTetheredNetwork(uint16_t action, const char* inputInterface,
+                                            const char* outputInterface) {
+     uint32_t table = getRouteTableForInterface(outputInterface, false /* local */);
+@@ -1288,6 +1329,12 @@ int RouteController::removeInterfaceFromPhysicalNetwork(unsigned netId, const ch
+                                                         Permission permission,
+                                                         const UidRangeMap& uidRangeMap,
+                                                         bool local) {
++    // Also clean up if the vendor process went away before disabling forwarding.
++    if (isIwlanOutput(interface)) {
++        if (int ret = setIwlanHostRules(interface, false)) {
++            ALOGE("IWLAN rule cleanup failed: %d", ret);
++        }
++    }
+     if (int ret = modifyPhysicalNetwork(netId, interface, uidRangeMap, permission, ACTION_DEL,
+                                         MODIFY_NON_UID_BASED_RULES, local)) {
+         return ret;
+diff --git a/server/RouteController.h b/server/RouteController.h
+index d8393e75b7b788bf1086943320148ead45231028..fff5f1b023aca4cac136cf730d390eb9ee20bc4b 100644
+--- a/server/RouteController.h
++++ b/server/RouteController.h
+@@ -27,6 +27,7 @@
+ #include <sys/types.h>
+ #include <map>
+ #include <mutex>
++#include <string_view>
+ 
+ namespace android::net {
+ 
+@@ -166,6 +167,12 @@ public:
+                                          const char* nexthop, TableType tableType, int mtu,
+                                          bool isLocalRoute);
+ 
++    // Exact set of reverse RMNET interfaces present on PJX110.
++    static bool isIwlanOutput(std::string_view name) {
++        return name == "r_rmnet_data0" || name == "r_rmnet_data1" ||
++               name == "r_rmnet_data2" || name == "r_rmnet_data3";
++    }
++    [[nodiscard]] static int setIwlanHostRules(const char* output, bool enable);
+     [[nodiscard]] static int enableTethering(const char* inputInterface,
+                                              const char* outputInterface);
+     [[nodiscard]] static int disableTethering(const char* inputInterface,

@@ -6,9 +6,17 @@ import re
 import subprocess
 import sys
 import tempfile
+import zipfile
 
 
 FILES = (
+    "etc/init/qms.rc",
+    "etc/seccomp_policy/qms.policy",
+    "etc/vintf/manifest/qms-saidl.xml",
+    "bin/qwesd",
+    "etc/init/qwesd.rc",
+    "etc/seccomp_policy/qwesd@2.0.policy",
+    "lib64/libloc_qwes_iface.so",
     "bin/hw/android.hardware.security.keymint-service-qti",
     "etc/init/android.hardware.security.keymint-service-qti.rc",
     "etc/vintf/manifest/android.hardware.security.keymint-service-qti.xml",
@@ -71,6 +79,55 @@ def compare_keymint_symbols(original, current, needed):
     if changed:
         raise ValueError("Incompatible KeyMint imports: " + ", ".join(changed))
     return len(used), len(csr)
+
+
+def check_connectivity_fixups(top, image, vendor, hashes):
+    """Replay the SM8650 Binder dependency fixup on temporary donor copies."""
+    with tempfile.TemporaryDirectory() as tmp:
+        for name in ("bin/qms", "lib64/libqms_client.so", "lib64/libcne.so"):
+            copy = Path(tmp) / Path(name).name
+            subprocess.run([top / "out/host/linux-x86/bin/fsck.erofs", f"--extract={copy}",
+                            f"--path=/{name}", image], check=True)
+            if hashlib.sha256(copy.read_bytes()).hexdigest() != hashes["vendor/" + name]:
+                raise ValueError(f"Unexpected connectivity donor: {name}")
+            subprocess.run([top / "prebuilts/extract-tools/linux-x86/bin/patchelf-0_18",
+                            "--add-needed", "libbinder_shim.so", copy], check=True)
+            if copy.read_bytes() != (vendor / name).read_bytes():
+                raise ValueError(f"Unexpected changes after Binder fixup: {name}")
+    print("Reproduced QMS daemon, client and libcne.so byte-for-byte with Binder shim")
+
+
+def check_ims_inputs(top, image, tree, hashes):
+    configs = {k for k in hashes if k.startswith("vendor/etc/cne/")}
+    installed = {"vendor/" + f.relative_to(tree / "VENDOR").as_posix()
+                 for f in (tree / "VENDOR/etc/cne").rglob("*") if f.is_file()}
+    if not configs or configs != installed:
+        raise ValueError(f"Check CNE profiles: {configs ^ installed}")
+    for key in configs | {"vendor/bin/cnd", "vendor/bin/imsdaemon",
+                          "vendor/bin/ims-dataservice-daemon", "vendor/etc/dpm_vndr/vendor.dpm.conf",
+                          "system_ext/etc/dpm/dpm.conf"}:
+        part, name = key.split("/", 1)
+        if hashlib.sha256((tree / part.upper() / name).read_bytes()).hexdigest() != hashes[key]:
+            raise ValueError(f"Different IMS input: {key}")
+
+    def contents(path):
+        with zipfile.ZipFile(path) as apk:
+            if len(set(apk.namelist())) != len(apk.namelist()):
+                raise ValueError(f"Duplicate APK entries: {path}")
+            return {n: apk.read(n) for n in apk.namelist()
+                    if not re.fullmatch(r"META-INF/(MANIFEST\.MF|[^/]+\.(SF|RSA|DSA|EC))", n)}
+
+    with tempfile.TemporaryDirectory() as tmp:
+        for app in ("CneApp", "IWlanService"):
+            name = f"app/{app}/{app}.apk"
+            original = Path(tmp) / (app + ".apk")
+            subprocess.run([top / "out/host/linux-x86/bin/fsck.erofs", f"--extract={original}",
+                            f"--path=/{name}", image], check=True)
+            if hashlib.sha256(original.read_bytes()).hexdigest() != hashes["vendor/" + name]:
+                raise ValueError(f"Unexpected donor: {app}")
+            if contents(original) != contents(tree / "VENDOR" / name):
+                raise ValueError(f"Changed APK contents: {app}")
+    print(f"Matched {len(configs)} CNE configs, DPM configs, IMS daemons and CNE/IWLAN APK contents")
 
 
 def check_keymint_imports(top, donor, vendor, image_hash):
@@ -173,12 +230,14 @@ def check(top, donor, index):
         path = tree / "VENDOR" / name
         if hashlib.sha256(path.read_bytes()).hexdigest() != hashes["vendor/" + name]:
             raise ValueError(f"Different from donor: {name}")
-    print(f"Matched {len(FILES)} KeyMint, QSEECom and camera files")
+    print(f"Matched {len(FILES)} KeyMint, QSEECom, QWES, QMS and camera files")
     for stem in ("qsh_camera_common", "qsh_camera_s5k3p9_3"):
         config = json.loads((tree / f"VENDOR/etc/sensors/config/{stem}.json").read_text())["config"]
         if "557" not in config["soc_id"] or "MTP" not in config["hw_platform"]:
             raise ValueError(f"{stem}: PJX110 platform not supported")
     check_keymint_imports(top, donor, tree / "VENDOR", manifest["images"]["vendor.img"])
+    check_connectivity_fixups(top, donor / "images/vendor.img", tree / "VENDOR", hashes)
+    check_ims_inputs(top, donor / "images/vendor.img", tree, hashes)
     for image in (donor / "images/dtbo.img", tree / "IMAGES/dtbo.img"):
         check_overlay(top, image, index)
     print(f"DTBO {index}: both images have front slot 3, CSIPHY 4, AON ID 0")

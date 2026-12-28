@@ -9,7 +9,7 @@ def verify(top, out="out"):
     names = {name.split(":")[0] for group in packages.values() for name in (group or [])}
     blocked = {"gmscore", "phonesky", "googleservicesframework", "gsfproxy", "fakestore",
                "playstore", "googleplayservices", "googleplaystore", "qcc", "com.qti.qcc",
-               "opluseuicc", "euiccpolicyoplus", "euiccpolicy",
+               "libqcc", "libqccdme", "libqccfileservice", "opluseuicc", "euiccpolicyoplus", "euiccpolicy",
                "com.google.android.gms", "com.android.vending", "com.google.android.gsf"}
     for name in names:
         if name.lower() in blocked or any(x in name.lower() for x in ("microg", "gmscore", "gapps")):

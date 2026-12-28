@@ -16,6 +16,9 @@ import zipfile
 
 from checks.check_boot import digest, ramdisk
 from checks.check_plan import GROUPS, LOCATIONS, OTA
+from checks.touch import verify_touch
+from checks.cne import verify_cne
+from checks.qualcomm import verify_qualcomm
 import dlkm
 import oemcrypto
 import apex_apps
@@ -37,6 +40,8 @@ DTBO_THERMAL = "29eb404fb1f8080135203082285f0c8b9fef592a792e9e35cfbb67ce7d9760d8
 DTBO_BYTES = 1851392
 HEALTH_SHA256 = "e74d6756e5cbb281678d7b9b00b74bc85e13550ab22598cf1754b373f8c75233"
 BT_JNI_SHA256 = "944e4a0780b603e41af5911dcc1c20299347a3aa487b827c7743989251b50012"
+# PJX110 2026122803: NICM host rules on reverse RMNET 0..3.
+NETD_SHA256 = "b81eae8948ae742143dcb2de14ba2eb81d026f117c06d4db488ede52f8d1e5b9"
 SYSTEMUI_OLD = "0952062075133c814dd53b157d0c566cbe14a3e71203d56444a61b791fa93094"
 AVB_KEYS = {
     "boot": "avb_boot.pem",
@@ -420,7 +425,12 @@ def verify_device_properties(tree):
 
 
 def verify_release_fixes(tree, tools):
+    if digest(tree / "SYSTEM/bin/netd") != NETD_SHA256:
+        raise ValueError("Unexpected netd binary: review the PJX110 IWLAN patch and rebuild")
     verify_device_properties(tree)
+    verify_touch(tree / "ODM/etc/init")
+    verify_cne(tree)
+    verify_qualcomm(tree)
     with (tree / "IMAGES/dtbo.img").open("rb") as f:
         if hashlib.sha256(f.read(DTBO_BYTES)).hexdigest() != DTBO_THERMAL:
             raise ValueError("DTBO is not the verified thermal build")
@@ -448,6 +458,10 @@ def verify_release_fixes(tree, tools):
 
 
 def verify_source_fixes(top):
+    from compat import pending_patches
+    pending = pending_patches(top)
+    if pending:
+        raise ValueError("Unapplied release patches: " + ", ".join(str(p) for _, p in pending))
     required = {
         "system/core/healthd/BatteryMonitor.cpp": (
             'POWER_SUPPLY_SYSFS_PATH "/battery/current_now"',

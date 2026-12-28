@@ -7,9 +7,89 @@ import tempfile
 import unittest
 
 from compat import disable_xtra
+from checks.cne import CNE_XML, restrict_cne, verify_cne
+from checks.qualcomm import QCC_APP_LIBS, disable_xtwifi, exclude_qcc_libs, verify_qualcomm
 
 
 class PolicyTests(unittest.TestCase):
+    def test_qcc_selection(self):
+        mk = TOP / "vendor/oneplus/sm8650-common/sm8650-common-vendor.mk"
+        result = exclude_qcc_libs(mk.read_bytes())
+        self.assertEqual(exclude_qcc_libs(result), result)
+        agent = b"    libqcc_file_agent_sys \\\n"
+        previous = result.replace(agent, b"    libqcc \\\n" + agent +
+                                  b"    libqccdme \\\n    libqccfileservice \\\n")
+        self.assertNotEqual(previous, result)
+        self.assertEqual(exclude_qcc_libs(previous), result)
+        names = {line.strip().removesuffix(b" \\").decode() for line in result.splitlines()}
+        self.assertFalse(names & QCC_APP_LIBS)
+        self.assertTrue({"libqcc_sdk", "libqcc_file_agent_sys", "qcc-vendor", "qms"} <= names)
+        with self.assertRaises(ValueError):
+            exclude_qcc_libs(result + b"# unexpected change\n")
+
+    def test_qualcomm_release(self):
+        src = TOP / "vendor/oneplus/sm8650-common/proprietary"
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = Path(tmp)
+            for part in ("odm", "vendor"):
+                path = tree / part.upper() / "etc/izat.conf"
+                path.parent.mkdir(parents=True)
+                data = disable_xtra((src / part / "etc/izat.conf").read_bytes())
+                data = disable_xtwifi(part, data)
+                path.write_bytes(data)
+                for proc in ("xtwifi-client", "xtwifi-inet-agent", "xtra-daemon"):
+                    self.assertIn(f"PROCESS_NAME={proc}\nPROCESS_ARGUMENT=\nPROCESS_STATE=DISABLED\n".encode(), data)
+                self.assertIn(b"PROCESS_NAME=lowi-server\nPROCESS_ARGUMENT=\nPROCESS_STATE=ENABLED\n", data)
+            for name in ("vendor/bin/qcc-vendor", "vendor/lib64/libqcc_sdk.so",
+                         "system_ext/lib64/libqcc_file_agent_sys.so", "vendor/bin/qms",
+                         "vendor/bin/lowi-server", "vendor/bin/xtra-daemon"):
+                part, rel = name.split("/", 1)
+                dst = tree / part.upper() / rel
+                dst.parent.mkdir(parents=True, exist_ok=True)
+                dst.symlink_to(src / name)
+            verify_qualcomm(tree)
+            for name in QCC_APP_LIBS:
+                extra = tree / "SYSTEM_EXT/lib64" / (name + ".so")
+                extra.touch()
+                with self.assertRaisesRegex(ValueError, "Unexpected QCC"):
+                    verify_qualcomm(tree)
+                extra.unlink()
+            prop = tree / "VENDOR/build.prop"
+            prop.write_text("persist.backup.ntpServer=0.pool.ntp.org\n")
+            with self.assertRaisesRegex(ValueError, "backup NTP"):
+                verify_qualcomm(tree)
+            prop.unlink()
+            path.write_bytes(data.replace(b"GTP_MODE=DISABLED", b"GTP_MODE=ENABLED"))
+            with self.assertRaisesRegex(ValueError, "IZat"):
+                verify_qualcomm(tree)
+
+    def test_cne_defaults(self):
+        vendor = TOP / "vendor/oneplus/sm8650-common/proprietary/vendor"
+        data = (vendor / CNE_XML).read_bytes()
+        restricted = restrict_cne(data)
+        self.assertEqual(restricted, restrict_cne(restricted))
+        self.assertNotIn(b"PACKAGE_USAGE_STATS", restricted)
+        with self.assertRaises(ValueError):
+            restrict_cne(data + b"\n")
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = Path(tmp)
+            xml = tree / "VENDOR" / CNE_XML
+            xml.parent.mkdir(parents=True)
+            xml.write_bytes(restricted)
+            (tree / "VENDOR/bin").mkdir()
+            (tree / "VENDOR/bin/cnd").write_bytes((vendor / "bin/cnd").read_bytes())
+            verify_cne(tree)
+            extra = xml.with_name("other.xml")
+            extra.write_text('<exceptions><exception package="com.qualcomm.qti.cne">'
+                             '<permission name="android.permission.PACKAGE_USAGE_STATS"/>'
+                             '</exception></exceptions>')
+            with self.assertRaisesRegex(ValueError, "usage statistics grant"):
+                verify_cne(tree)
+            extra.unlink()
+            (tree / "VENDOR/build.prop").write_text("persist.vendor.mwqem.enable=1\n")
+            with self.assertRaisesRegex(ValueError, "MWQEM override"):
+                verify_cne(tree)
+
     def test_charge_property(self):
         source = (TOP / "frameworks/base/services/core/java/com/android/server/BatteryService.java").read_text()
         contexts = (TOP / "hardware/oplus/sepolicy/qti/private/property_contexts").read_text()

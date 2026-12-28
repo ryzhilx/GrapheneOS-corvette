@@ -24,6 +24,65 @@ index 1555f40677b9519821c24266ea09159cf73a6202..0c18e7c63088d8fd0057b135ab645335
  
    domain_trans(init, vendor_shell_exec, vendor-qti-testscripts)
  
+diff --git a/qva/vendor/common/dpmd_vndr.te b/qva/vendor/common/dpmd_vndr.te
+index 3343e13dc2cf61efca100cb5ba37b2a4ef732114..9a55f394911d99c6a7320f2da16bf3646f344eb6 100644
+--- a/qva/vendor/common/dpmd_vndr.te
++++ b/qva/vendor/common/dpmd_vndr.te
+@@ -72,7 +72,8 @@
+ allow vendor_dpmd_vndr netutils_wrapper:process sigkill;
+ allow vendor_dpmd_vndr self:capability2 wake_alarm;
+ 
+-r_dir_file(vendor_dpmd_vndr, appdomain)
++# PJX110: exclude untrusted app process entries from DPM read access.
++r_dir_file(vendor_dpmd_vndr, { appdomain -untrusted_app_all })
+ 
+ #self kill rule to kill dpmd child process which executes iptable commands
+ allow vendor_dpmd_vndr self:capability kill;
+diff --git a/qva/vendor/common/qcc_vendor.te b/qva/vendor/common/qcc_vendor.te
+index 3201d3c7c0ba58a38ae9c4cdc53b81fd32cb86fe..12a2dbc25cd3ca9fbb8e42b663f1677d9c007a1e 100644
+--- a/qva/vendor/common/qcc_vendor.te
++++ b/qva/vendor/common/qcc_vendor.te
+@@ -43,7 +43,8 @@
+ allow vendor_qccvendor self:{ qipcrtr_socket } create_socket_perms_no_ioctl;
+ 
+ # qcc-vendor.alog
+-unix_socket_connect(vendor_qccvendor, logdr, logd);
++# PJX110: keep QCC IPC, but deny the vendor daemon access to the log reader.
++neverallow vendor_qccvendor logdr_socket:sock_file write;
+ allow vendor_qccvendor vendor_qcc_trd_data_file:file create_file_perms;
+ allow vendor_qccvendor vendor_qcc_trd_data_file:dir create_dir_perms;
+ 
+diff --git a/qva/vendor/common/qms.te b/qva/vendor/common/qms.te
+index 69f3b7ff26ad5100c05166df539d433ef183248e..a4a9541f89d97ccc6be91b84c6514e6d7db7af07 100644
+--- a/qva/vendor/common/qms.te
++++ b/qva/vendor/common/qms.te
+@@ -214,8 +214,9 @@
+ allow vendor_qms vendor_qms_config_data_file:dir r_dir_perms;
+ allow vendor_qms vendor_qms_config_data_file:file r_file_perms;
+ get_prop(vendor_qms, vendor_qms_prop)
+-allow vendor_qms vendor_qms_app:udp_socket { read write };
+-allow vendor_qms vendor_qms_app:tcp_socket { connect getopt read write };
++
++# PJX110 ships no QMS companion. Do not use sockets owned by its app domain.
++neverallow vendor_qms vendor_qms_app:{ tcp_socket udp_socket } { connect read write };
+ 
+ use_shsusrd_socket(vendor_qms)
+ 
+diff --git a/qva/vendor/common/qwesd.te b/qva/vendor/common/qwesd.te
+index fe432403e05713b8de605cc5d94d818f6850e4ec..fd3ce6f8ad4f19e4c4e1537c990cdf21d4099beb 100644
+--- a/qva/vendor/common/qwesd.te
++++ b/qva/vendor/common/qwesd.te
+@@ -37,7 +37,9 @@
+ init_daemon_domain(vendor_qwesd)
+ 
+ unix_socket_connect(vendor_qwesd, vendor_ssgtzd, vendor_ssgtzd)
+-net_domain(vendor_qwesd);
++
++# PJX110: keep local licensing IPC, restrict direct IP traffic from qwesd.
++neverallow vendor_qwesd self:{ tcp_socket udp_socket rawip_socket icmp_socket } { create connect };
+ 
+ allow vendor_qwesd self:{ qipcrtr_socket } create_socket_perms_no_ioctl;
+ 
 diff --git a/qva/vendor/common/hwservice_contexts b/qva/vendor/common/hwservice_contexts
 index 5769313709aeb7133fa090c4e555964f347d582e..e92c0c046118ab9a9a68bde41043ca6f52f65dea 100644
 --- a/qva/vendor/common/hwservice_contexts

@@ -25,6 +25,8 @@ grep -aq 'grapheneos_flags' vendor/oneplus/pjx110-kernel/Image || {
 }
 python3 -B build/make/tools/extract_kernel.py --input vendor/oneplus/pjx110-kernel/Image \
     --output-configs /dev/stdout | python3 -B "$here/../tools/release_user.py" verify-console
+# Refresh generated ODM configuration even when reusing an existing checkout.
+python3 -B "$here/../tools/compat.py" "$PWD"
 source build/envsetup.sh
 lunch pjx110-cur-user > .repo/pjx110-release-user-lunch.log 2>&1 || {
     tail -60 .repo/pjx110-release-user-lunch.log

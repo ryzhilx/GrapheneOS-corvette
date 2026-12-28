@@ -26,9 +26,19 @@ case "$mode" in
     *) echo "FAIL unknown USB policy: '$mode'"; failed=1 ;;
 esac
 for part in vendor odm; do
-    state=$(grep -A2 '^PROCESS_NAME=xtra-daemon$' "/$part/etc/izat.conf" |
-        sed -n 's/^PROCESS_STATE=//p')
-    check "$part XTRA launcher" "$state" DISABLED
+    for proc in xtra-daemon xtwifi-client xtwifi-inet-agent lowi-server; do
+        state=$(grep -A2 "^PROCESS_NAME=$proc\$" "/$part/etc/izat.conf" |
+            sed -n 's/^PROCESS_STATE=//p')
+        expected=DISABLED
+        if [ "$proc" = lowi-server ]; then expected=ENABLED; fi
+        check "$part $proc launcher" "$state" "$expected"
+    done
+done
+for lib in libqcc libqccdme libqccfileservice; do
+    if [ -e "/system_ext/lib64/$lib.so" ]; then
+        echo "FAIL unexpected $lib.so"
+        failed=1
+    fi
 done
 consent=$(settings get global corvette_xtra)
 if [ "$consent" = 1 ]; then

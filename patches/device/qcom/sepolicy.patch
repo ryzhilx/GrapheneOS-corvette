@@ -1,5 +1,19 @@
 Base: a8385f33b31aac5ba7f001413f4d67c7c9bf632e
 
+diff --git a/generic/private/dpmd.te b/generic/private/dpmd.te
+index 3df432f7372be10fb1186d2110590b3a93741076..2ff64a25ef7d68f0d73347dc362f49c6353f5aa1 100644
+--- a/generic/private/dpmd.te
++++ b/generic/private/dpmd.te
+@@ -52,7 +52,8 @@
+ allow vendor_dpmd netutils_wrapper:process sigkill;
+ allow vendor_dpmd self:capability2 wake_alarm;
+ 
+-r_dir_file(vendor_dpmd, appdomain)
++# PJX110: exclude untrusted app process entries from DPM read access.
++r_dir_file(vendor_dpmd, { appdomain -untrusted_app_all })
+ 
+ wakelock_use(vendor_dpmd)
+ allow vendor_dpmd shell_exec:file rx_file_perms;
 diff --git a/generic/private/qti-testscripts.te b/generic/private/qti-testscripts.te
 index 23819b83d3843f649e162c438101038372884910..57c3777da52e5378261425b72055f6732b2de0ed 100644
 --- a/generic/private/qti-testscripts.te

@@ -7,6 +7,9 @@ import sys
 import tempfile
 
 from compat import PATCHES, apply, disable_xtra, pending_patches
+from checks.qualcomm import disable_xtwifi, exclude_qcc_libs
+from checks.touch import TOUCH_RC, harden_touch, verify_touch
+from checks.cne import CNE_XML, restrict_cne
 
 
 def git(repo, *args):
@@ -33,6 +36,23 @@ def check(top, tmp):
     policy = Path("device/lineage/sepolicy")
     (tmp / policy).parent.mkdir(parents=True, exist_ok=True)
     (tmp / policy).symlink_to(top / policy, target_is_directory=True)
+    cne = Path("vendor/oneplus/sm8650-common/proprietary/vendor") / CNE_XML
+    (tmp / cne).parent.mkdir(parents=True)
+    shutil.copyfile(top / cne, tmp / cne)
+    expected[tmp / cne] = restrict_cne((top / cne).read_bytes())
+    touch = Path("vendor/oneplus/sm8650-common/proprietary/odm/etc/init")
+    (tmp / touch).mkdir(parents=True)
+    for name in TOUCH_RC:
+        path = tmp / touch / name
+        data = (top / touch / name).read_bytes()
+        path.write_bytes(data)
+        expected[path] = harden_touch(name, data)
+        try:
+            harden_touch(name, data + b"# local change\n")
+        except ValueError:
+            pass
+        else:
+            raise ValueError("Unexpected touch init edit accepted: " + name)
     for name in (
         "device/oneplus/sm8650-common/common.mk",
         "prebuilts/misc/protobuf_vendorcompat/Android.bp",
@@ -45,15 +65,28 @@ def check(top, tmp):
     ):
         (tmp / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copyfile(top / name, tmp / name)
+        if name.endswith("-vendor.mk"):
+            path = tmp / name
+            expected[path] = exclude_qcc_libs(path.read_bytes())
         if name.endswith("/izat.conf"):
             path = tmp / name
-            expected[path] = disable_xtra(path.read_bytes())
-            path.write_bytes(expected[path].replace(
-                b"PROCESS_NAME=xtra-daemon\nPROCESS_ARGUMENT=\nPROCESS_STATE=DISABLED\n",
-                b"PROCESS_NAME=xtra-daemon\nPROCESS_ARGUMENT=\nPROCESS_STATE=ENABLED\n"))
+            part = path.parents[1].name
+            expected[path] = disable_xtwifi(part, disable_xtra(path.read_bytes()))
+            data = expected[path]
+            for proc in (["xtra-daemon", "xtwifi-client", "xtwifi-inet-agent"] if part == "odm" else ["xtra-daemon"]):
+                prefix = f"PROCESS_NAME={proc}\nPROCESS_ARGUMENT=\nPROCESS_STATE=".encode()
+                data = data.replace(prefix + b"DISABLED\n", prefix + b"ENABLED\n")
+            path.write_bytes(data)
     pending = pending_patches(tmp)
     apply(tmp)
     apply(tmp)
+    verify_touch(tmp / touch)
+    verifier = top / "out/host/linux-x86/bin/host_init_verifier"
+    if verifier.is_file():
+        for name in TOUCH_RC:
+            subprocess.run([verifier, tmp / touch / name], check=True)
+    else:
+        print("Skipping init syntax check: host_init_verifier not built yet")
     # genfs_contexts in the copied assets references types defined by the
     # hardware/oplus patch. A checkout can hide a missing policy hunk.
     memory_policy = tmp / "hardware/oplus/sepolicy/qti/vendor/hal_oplus_performance_aidl.te"

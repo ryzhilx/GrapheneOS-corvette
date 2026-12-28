@@ -55,4 +55,27 @@ git add "patches/$project.patch"
 
 ```bash
 PYTHONPATH=tools python3 -B tests/check_patches.py "$CORVETTE_TOP"
+python3 -B tests/check_iwlan_netd.py "$CORVETTE_TOP"
+python3 -B tests/check_iwlan_rules.py "$CORVETTE_TOP"
 ```
+
+`scripts/build_release.sh` вызывает `tools/compat.py` перед сборкой.
+Все файлы `patches/**/*.patch` должны быть в Git. На этапе `prepare`
+скрипт `tools/release_user.py` повторно проверяет применённые патчи.
+До и после подписи он сверяет SHA-256 `SYSTEM/bin/netd` с проверенной
+сборкой. При смене исходников или компилятора проверьте различия и
+повторите тесты перед обновлением `NETD_SHA256`.
+
+## Контрольная сборка 2026122803
+
+База GrapheneOS `2026121600`, Android 17, PJX110. SHA-256 OTA:
+`af2ba9efcc38bdf5f9a8b0443b2a760c1df534c3092a73f7ddcd77387f8e68de`.
+После установки поверх `2026122802` сохранились четыре профиля, FBE,
+SELinux Enforcing и verity enforcing.
+
+`patches/system/netd.patch` сохраняет общий запрет пересылки с `wlan0`.
+Только для `AID_RADIO` с SID `u:r:vendor_nicmd:s0` отдельный путь AIDL
+добавляет правила на два служебных адреса NICM через один из четырёх
+OEM-интерфейсов `r_rmnet_data0`–`r_rmnet_data3`. При проверке на телефоне
+используйте `tests/probe/check_ims.sh` и `tests/probe/watch_iwlan_routes.sh`.
+Проверьте звонок в авиарежиме, возврат на LTE и удаление правил при отключении Wi-Fi.

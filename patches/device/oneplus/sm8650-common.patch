@@ -24,3 +24,16 @@ index 16839b128db4349f4b8055e18a1c426514fb77e9..6c12531d59888d7502041242196b5ab9
 +
 +on property:init.svc.loc_launcher=stopped
 +    stop vendor.corvette-xtra
+diff --git a/properties/system_ext.prop b/properties/system_ext.prop
+index 592d8721bf03c7aed377eacc8a8176a450af8b39..9784d00a58ad9150d341ccf97f5a1f39714128c9 100644
+--- a/properties/system_ext.prop
++++ b/properties/system_ext.prop
+@@ -35,8 +35,5 @@
+ # DPM
+ persist.vendor.dpm.feature=11
+ 
+-# GPS
+-persist.backup.ntpServer=0.pool.ntp.org
+-
+ # Horae
+ persist.sys.horae.enable=1
