@@ -1,0 +1,137 @@
+Base: 7b362755031202fabffccff3fe5bf405fd6e6f62
+
+diff --git a/timeInState.c b/timeInState.c
+index 1d35b11814266c474b87276f903147162ba7c310..43ed15e8a73ac7354c34aecf6cdcd640a1928c9a 100644
+--- a/timeInState.c
++++ b/timeInState.c
+@@ -18,7 +18,6 @@
+ #include <linux/bpf.h>
+ #include <stdbool.h>
+ 
+-#include <bpf/bpf_core_read.h>
+ #include <bpf/bpf_helpers.h>
+ 
+ #include <android_bpf_defs.h>
+@@ -51,17 +50,6 @@ DEFINE_BPF_MAP_GWO(pid_task_aggregation_map, HASH, pid_t, uint16_t, 1024, AID_SY
+ DEFINE_BPF_MAP_GRO(pid_time_in_state_map, PERCPU_HASH, aggregated_task_tis_key_t, tis_val_t, 1024,
+                    AID_SYSTEM)
+ 
+-struct switch_args {
+-    unsigned long long ignore;
+-    char prev_comm[16];
+-    int prev_pid;
+-    int prev_prio;
+-    long long prev_state;
+-    char next_comm[16];
+-    int next_pid;
+-    int next_prio;
+-};
+-
+ static inline __always_inline void update_uid(uint32_t uid, uint64_t delta, uint64_t time,
+                                               uint8_t freq_idx, uint32_t active,
+                                               uint32_t policy_active) {
+@@ -102,9 +90,17 @@ static inline __always_inline void update_uid(uint32_t uid, uint64_t delta, uint
+     return;
+ }
+ 
+-DEFINE_BPF_PROG("tracepoint/sched/sched_switch", AID_ROOT, AID_SYSTEM,
++struct task_struct {
++    pid_t pid;
++} __attribute__((preserve_access_index));
++
++DEFINE_BPF_PROG("tp_btf/sched_switch", AID_ROOT, AID_SYSTEM,
+                 tracepoint_sched_sched_switch)
+-(struct switch_args* args) {
++(struct bpf_raw_tracepoint_args* ctx) {
++    const struct task_struct* prev = (void*)ctx->args[1];
++    const struct task_struct* next = (void*)ctx->args[2];
++    const pid_t prev_pid = prev->pid;
++    const pid_t next_pid = next->pid;
+     const int ALLOW = 1;  // return 1 to avoid blocking simpleperf from receiving events.
+     uint32_t zero = 0;
+     uint64_t* last = bpf_cpu_last_update_map_lookup_elem(&zero);
+@@ -119,8 +115,8 @@ DEFINE_BPF_PROG("tracepoint/sched/sched_switch", AID_ROOT, AID_SYSTEM,
+     pid_t *cpu_pidp = bpf_cpu_last_pid_map_lookup_elem(&zero);
+     if (!cpu_pidp) return ALLOW;
+     pid_t cpu_pid = *cpu_pidp;
+-    *cpu_pidp = args->next_pid;
+-    if (old_last && args->prev_pid != cpu_pid) return ALLOW;
++    *cpu_pidp = next_pid;
++    if (old_last && prev_pid != cpu_pid) return ALLOW;
+ 
+     uint32_t* active = bpf_nr_active_map_lookup_elem(&zero);
+     if (!active) return ALLOW;
+@@ -136,7 +132,7 @@ DEFINE_BPF_PROG("tracepoint/sched/sched_switch", AID_ROOT, AID_SYSTEM,
+     uint32_t nactive = *active - 1;
+     uint32_t policy_nactive = *policy_active - 1;
+ 
+-    if (!args->prev_pid || (!old_last && args->next_pid)) {
++    if (!prev_pid || (!old_last && next_pid)) {
+         __sync_fetch_and_add(active, 1);
+         __sync_fetch_and_add(policy_active, 1);
+     }
+@@ -147,9 +143,9 @@ DEFINE_BPF_PROG("tracepoint/sched/sched_switch", AID_ROOT, AID_SYSTEM,
+     // 2) old_last == 0, so this is the first time we've seen this CPU. Any delta will be invalid,
+     //    and our active CPU counts don't include this CPU yet so we shouldn't decrement them even
+     //    if we're going idle.
+-    if (!args->prev_pid || !old_last) return ALLOW;
++    if (!prev_pid || !old_last) return ALLOW;
+ 
+-    if (!args->next_pid) {
++    if (!next_pid) {
+         __sync_fetch_and_add(active, -1);
+         __sync_fetch_and_add(policy_active, -1);
+     }
+@@ -190,7 +186,7 @@ DEFINE_BPF_PROG("tracepoint/sched/sched_switch", AID_ROOT, AID_SYSTEM,
+     uint64_t* total = bpf_total_time_in_state_map_lookup_elem(&total_freq_idx);
+     if (total) *total += delta;
+ 
+-    const int pid = args->prev_pid;
++    const int pid = prev_pid;
+     const pid_t tgid = bpf_get_current_pid_tgid() >> 32;
+     bool is_tgid_tracked = false;
+ 
+@@ -231,18 +227,12 @@ DEFINE_BPF_PROG("tracepoint/sched/sched_switch", AID_ROOT, AID_SYSTEM,
+     return ALLOW;
+ }
+ 
+-struct cpufreq_args {
+-    unsigned long long ignore;
+-    unsigned int state;
+-    unsigned int cpu_id;
+-};
+-
+-DEFINE_BPF_PROG("tracepoint/power/cpu_frequency", AID_ROOT, AID_SYSTEM,
++DEFINE_BPF_PROG("tp_btf/cpu_frequency", AID_ROOT, AID_SYSTEM,
+                 tracepoint_power_cpu_frequency)
+-(struct cpufreq_args* args) {
++(struct bpf_raw_tracepoint_args* ctx) {
+     const int ALLOW = 1;  // return 1 to avoid blocking simpleperf from receiving events.
+-    uint32_t cpu = args->cpu_id;
+-    unsigned int new = args->state;
++    uint32_t cpu = ctx->args[1];
++    unsigned int new = ctx->args[0];
+     uint32_t* policyp = bpf_cpu_policy_map_lookup_elem(&cpu);
+     if (!policyp) return ALLOW;
+     uint32_t policy = *policyp;
+@@ -254,18 +244,14 @@ DEFINE_BPF_PROG("tracepoint/power/cpu_frequency", AID_ROOT, AID_SYSTEM,
+     return ALLOW;
+ }
+ 
+-struct task_struct {
+-    pid_t pid;
+-} __attribute__((preserve_access_index));
+-
+-DEFINE_BPF_PROG("raw_tp/sched_process_free", AID_ROOT, AID_SYSTEM,
++DEFINE_BPF_PROG("tp_btf/sched_process_free", AID_ROOT, AID_SYSTEM,
+                 tracepoint_sched_sched_process_free)
+ (struct bpf_raw_tracepoint_args* ctx) {
+     const int ALLOW = 1;
+ 
+     // TP_PROTO(struct task_struct *p)
+     struct task_struct* p = (void*)ctx->args[0];
+-    int pid = BPF_CORE_READ(p, pid);
++    int pid = p->pid;
+     bool is_last = true;
+ 
+     // eBPF verifier does not currently allow loops.

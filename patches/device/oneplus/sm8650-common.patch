@@ -1,10 +1,68 @@
 Base: ab18c2f3885f033b4d6733b31be6cb263afb0fef
 
+diff --git a/BoardConfigCommon.mk b/BoardConfigCommon.mk
+index e1f0d9e3238e2a04ca9ad86f27f2b84ba5f196b6..4ea689f8dd470ffba8713e44297cd8238a137ed8 100644
+--- a/BoardConfigCommon.mk
++++ b/BoardConfigCommon.mk
+@@ -98,6 +98,10 @@ BOARD_VENDOR_KERNEL_MODULES_LOAD := $(strip $(shell cat $(TARGET_KERNEL_SOURCE)/mo
+ BOARD_VENDOR_RAMDISK_KERNEL_MODULES_BLOCKLIST_FILE := $(BOARD_VENDOR_KERNEL_MODULES_BLOCKLIST_FILE)
+ BOARD_VENDOR_RAMDISK_KERNEL_MODULES_LOAD := $(strip $(shell cat $(TARGET_KERNEL_SOURCE)/modules.vendor_boot.list.msm.pineapple $(TARGET_KERNEL_SOURCE)/modules.vendor_boot.list.oplus.pineapple))
+ BOARD_VENDOR_RAMDISK_RECOVERY_KERNEL_MODULES_LOAD := $(strip $(shell cat $(TARGET_KERNEL_SOURCE)/modules.recovery.list.msm.pineapple $(TARGET_KERNEL_SOURCE)/modules.recovery.list.oplus.pineapple))
++# Keep the functional SMMU and CPUFreq drivers. Omit their diagnostic modules.
++PJX110_DEBUG_MODULES := qcom_iommu_debug.ko qcom-cpufreq-hw-debug.ko debugcc-cliffs.ko debugcc-volcano.ko coresight-hwevent.ko stm_console.ko stm_ftrace.ko stm_heartbeat.ko
++BOARD_VENDOR_KERNEL_MODULES_LOAD := $(filter-out $(PJX110_DEBUG_MODULES),$(BOARD_VENDOR_KERNEL_MODULES_LOAD))
++BOARD_VENDOR_RAMDISK_RECOVERY_KERNEL_MODULES_LOAD := $(filter-out $(PJX110_DEBUG_MODULES),$(BOARD_VENDOR_RAMDISK_RECOVERY_KERNEL_MODULES_LOAD))
+ BOOT_KERNEL_MODULES := $(BOARD_VENDOR_RAMDISK_RECOVERY_KERNEL_MODULES_LOAD)
+ SYSTEM_KERNEL_MODULES := $(BOARD_SYSTEM_KERNEL_MODULES_LOAD)
+ 
+@@ -267,6 +271,9 @@ include vendor/oneplus/sm8650-common/BoardConfigVendor.mk
+ 
+ PJX110_KERNEL := vendor/oneplus/pjx110-kernel
+ ifneq ($(wildcard $(PJX110_KERNEL)/Image),)
++# Inputs are stripped before signing. Keep the appended module signatures.
++BOARD_DO_NOT_STRIP_VENDOR_MODULES := true
++BOARD_DO_NOT_STRIP_VENDOR_RAMDISK_MODULES := true
+ BOARD_PREBUILT_DTBIMAGE_DIR := $(PJX110_KERNEL)/dtb
+ BOARD_PREBUILT_DTBOIMAGE := $(PJX110_KERNEL)/dtbo.bin
+ BOARD_SYSTEM_KERNEL_MODULES := $(addprefix $(PJX110_KERNEL)/system_dlkm/,$(BOARD_SYSTEM_KERNEL_MODULES_LOAD))
 diff --git a/init/init.qcom.rc b/init/init.qcom.rc
-index 16839b128db4349f4b8055e18a1c426514fb77e9..6c12531d59888d7502041242196b5ab9a97756c8 100644
+index 16839b128db4349f4b8055e18a1c426514fb77e9..0456545084783559d05845d7cfe87799a003cfba 100644
 --- a/init/init.qcom.rc
 +++ b/init/init.qcom.rc
-@@ -801,3 +801,19 @@ on property:vendor.opengles.version=*
+@@ -503,11 +503,6 @@
+     chown media audio /sys/kernel/aud_dev/state
+     write /sys/devices/virtual/cvp/cvp/boot 1
+ 
+-# corefile limit
+-on property:persist.debug.trace=1
+-    mkdir /data/core 0777 root root
+-    write /proc/sys/kernel/core_pattern "/data/core/%E.%p.%e"
+-
+ on property:vendor.media.target.version=*
+     setprop vendor.sys.media.target.version ${vendor.media.target.version}
+ 
+@@ -676,20 +671,6 @@
+     group system
+     disabled
+ 
+-service diag_mdlog_start /system/vendor/bin/diag_mdlog
+-    class late_start
+-    user shell
+-    group system oem_2901 sdcard_rw sdcard_r media_rw
+-    disabled
+-    oneshot
+-
+-service diag_mdlog_stop /system/vendor/bin/diag_mdlog -k
+-    class late_start
+-    user shell
+-    group system oem_2901 sdcard_rw sdcard_r media_rw
+-    disabled
+-    oneshot
+-
+ service vm_bms /vendor/bin/vm_bms
+     user root
+     group root
+@@ -801,3 +782,19 @@ on property:vendor.opengles.version=*
  #Set gpu available frequencies property
  on property:vendor.gpu.available_frequencies=*
      setprop ro.vendor.gpu.available_frequencies ${vendor.gpu.available_frequencies}

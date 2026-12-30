@@ -15,26 +15,24 @@ def digest(path):
         return hashlib.file_digest(f, "sha256").hexdigest()
 
 
-def verify_gki(root, build):
-    cert = build / "out/sm8650/certs/signing_key.x509"
-    extract = build / "kernel/oneplus/sm8650/scripts/extract-module-sig.pl"
-    modules = sorted((root / "system_dlkm").glob("*.ko"))
-    if len(modules) != 60:
-        raise ValueError("Unexpected system_dlkm contents")
+def verify_signatures(modules, extract, cert_der, unsigned=None):
     with tempfile.TemporaryDirectory() as tmp:
         pem = Path(tmp) / "kernel.crt"
         body = Path(tmp) / "module"
-        subprocess.run(["openssl", "x509", "-inform", "DER", "-in", cert, "-out", pem], check=True)
+        subprocess.run(["openssl", "x509", "-inform", "DER", "-out", pem], input=cert_der, check=True)
         for module in modules:
             body.write_bytes(subprocess.check_output(["perl", extract, "-0", module], stderr=subprocess.PIPE))
+            if unsigned is not None and digest(body) != digest(unsigned / module.name):
+                raise ValueError("Module body changed during signing: " + module.name)
             signature = subprocess.check_output(["perl", extract, "-s", module], stderr=subprocess.PIPE)
             result = subprocess.run(["openssl", "cms", "-verify", "-binary", "-inform", "DER",
                                      "-nointern", "-certfile", pem, "-CAfile", pem, "-purpose", "any",
                                      "-content", body, "-out", "/dev/null"], input=signature, stderr=subprocess.PIPE)
             if result.returncode:
                 raise ValueError((module, result.stderr.decode()))
-    print("Verified GKI signatures:", len(modules), "certificate SHA256:", digest(cert))
-    return digest(cert)
+    fingerprint = hashlib.sha256(cert_der).hexdigest()
+    print("Verified module signatures:", len(modules), "certificate SHA256:", fingerprint)
+    return fingerprint
 
 
 def publish(top, build, reports):
@@ -50,6 +48,10 @@ def publish(top, build, reports):
         raise ValueError("Incomplete board test")
     image = out / "arch/arm64/boot/Image"
     hardened = "-corvette-va48" in release
+    config = set((out / ".config").read_text().splitlines())
+    force_sig = "CONFIG_MODULE_SIG_FORCE=y" in config
+    if force_sig and (not hardened or "CONFIG_MODULE_SIG_PROTECT=y" in config):
+        raise ValueError("Expected a release kernel with mandatory module signatures")
     keys_dir = Path(os.environ.get("CORVETTE_RELEASE_KEYS", Path.home() / "corvette-release-keys"))
     signing_key = keys_dir / "kernel_modules.pem" if hardened else out / "certs/signing_key.pem"
     if hardened:
@@ -70,7 +72,8 @@ def publish(top, build, reports):
     if {k: len(v) for k, v in groups.items()} != staged["packaged"]:
         raise ValueError("Inconsistent module lists")
     requested = set.union(*groups.values())
-    if len(requested) != 522 or "qmi_helpers.ko" not in groups["vendor_ramdisk"]:
+    if (len(requested) != 522 or len(groups["system_dlkm"]) != 60 or
+            "qmi_helpers.ko" not in groups["vendor_ramdisk"]):
         raise ValueError("Unexpected driver set")
     originals = {}
     for sub in ("sm8650", "sm8650-modules"):
@@ -99,35 +102,48 @@ def publish(top, build, reports):
             shutil.copyfile(base, root / "dtb" / base.name)
         if len(list((root / "dtb").glob("*.dtb"))) != 4:
             raise ValueError("Expected four Pineapple DTBs")
+        signed = {}
         for part, files in groups.items():
             (root / part).mkdir()
             for name in sorted(files):
                 target = root / part / name
+                if name in signed:
+                    # The same driver may appear in vendor_boot and vendor_dlkm.
+                    if digest(selected / part / name) != digest(selected / "selected" / name):
+                        raise ValueError("Different staged copies of " + name)
+                    shutil.copyfile(signed[name], target)
+                    continue
                 subprocess.run(["llvm-strip-18", "--strip-debug", "-o", target, originals[name]], check=True)
                 if digest(target) != digest(selected / part / name):
                     raise ValueError(name)
-                if part == "system_dlkm":
+                if force_sig or part == "system_dlkm":
                     subprocess.run([out / "scripts/sign-file", "sha256", signing_key,
                                     out / "certs/signing_key.x509", target], check=True)
                     if subprocess.check_output(["/usr/sbin/modinfo", "-F", "sig_hashalgo", target]).strip() != b"sha256":
-                        raise ValueError("Missing GKI signature: " + name)
+                        raise ValueError("Missing module signature: " + name)
+                    signed[name] = target
 
         def hashes(folder):
             return {str(p.relative_to(folder)): digest(p) for p in sorted(folder.rglob("*")) if p.is_file()}
 
-        cert_digest = verify_gki(root, build)
+        if signed.keys() != (requested if force_sig else groups["system_dlkm"]):
+            raise ValueError("Unexpected signed module set")
+        cert_digest = verify_signatures(
+            signed.values(), build / "kernel/oneplus/sm8650/scripts/extract-module-sig.pl",
+            (out / "certs/signing_key.x509").read_bytes(), selected / "selected")
         files = hashes(root)
         if dest.exists():
             if hashes(dest) != files:
                 raise ValueError("Existing kernel inputs differ; inspect before replacing")
         else:
             root.rename(dest)
-        report = {"release": release, "files": files,
+        report = {"release": release, "files": files, "module_sig_force": force_sig,
+                  "unique_signed": len(signed),
                   "gki_test_signed": 0 if hardened else len(groups["system_dlkm"]),
                   "gki_release_signed": len(groups["system_dlkm"]) if hardened else 0,
                   "gki_certificate_sha256": cert_digest, "flashable": False}
         (reports / "kernel/android-inputs.json").write_text(json.dumps(report, indent=2))
-        print(release, "Android inputs:", len(files), "GKI signatures:", len(groups["system_dlkm"]))
+        print(release, "Android inputs:", len(files), "signed modules:", len(signed))
 
 
 if __name__ == "__main__":

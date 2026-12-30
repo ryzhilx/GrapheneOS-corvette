@@ -129,6 +129,21 @@ def check(top, policy=None):
     check_qwes(tool, policy)
     check_qms(tool, policy)
     check_connectivity(tool, policy)
+    loaders = grants(tool, policy, "self:capability", "sys_module").keys()
+    if "vendor_qti_init_shell" in loaders or not {"vendor_modprobe", "modprobe", "hal_wifi_default"} <= loaders:
+        raise ValueError("Review module loading permissions")
+    if set(grants(tool, policy, "self:bpf", "prog_load")) != {"bpfloader"}:
+        raise ValueError("Unexpected BPF program loader")
+    writers = grants(tool, policy, "vendor_sysfs_qdss_dev:file", "write")
+    if set(writers) - {"ueventd", "vendor_init"}:
+        raise ValueError("Unexpected QDSS writer")
+    for target, perms in (("debugfs:filesystem", "mount"), ("debugfs:file", "read write"),
+                          ("device:chr_file", "open read write"),
+                          ("vendor_qdss_device:chr_file", "open read write"),
+                          ("vendor_diag_device:chr_file", "open read write")):
+        subprocess.run([tool, policy, "neverallow", "-n",
+                        f"neverallow domain {target} {{ {perms} }};"], check=True)
+    print("Module and BPF loaders, debugfs, DIAG and QDSS permissions checked")
     for obj, allowed in (
         ("oplus_touchdaemon_device:chr_file", {"oplus_touchdaemon", "hal_oplus_touch_aidl"}),
         ("vendor_persist_oplus_touch_file:file",

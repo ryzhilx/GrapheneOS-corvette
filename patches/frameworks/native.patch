@@ -45,3 +45,77 @@ index f4417960c4b87c1b7da8c8a2387b9a0f6bbca000..da1932f5c2e29158deff5cd79fa71e0c
  
      static sp<Surface> create(const sp<IGraphicBufferProducer>& bufferProducer,
                                bool controlledByApp = false,
+diff --git a/libs/cputimeinstate/cputimeinstate.cpp b/libs/cputimeinstate/cputimeinstate.cpp
+index b9dfd353a49a9fac6c62889d07e442cc8430d096..48d7f40cb92d3c4b1f0f78f11cc8f645fb0544b7 100644
+--- a/libs/cputimeinstate/cputimeinstate.cpp
++++ b/libs/cputimeinstate/cputimeinstate.cpp
+@@ -30,6 +30,7 @@
+ #include <set>
+ #include <string>
+ #include <unordered_map>
++#include <utility>
+ #include <vector>
+ 
+ #include <android-base/file.h>
+@@ -176,17 +177,28 @@ static int retrieveProgramFd(const std::string &eventType, const std::string &ev
+     return retrieveProgram(path.c_str());
+ }
+ 
+-static bool attachTracepointProgram(const std::string &eventType, const std::string &eventName) {
+-    int prog_fd = retrieveProgramFd(eventType, eventName);
+-    if (prog_fd < 0) return false;
+-    return bpf_attach_tracepoint(prog_fd, eventType.c_str(), eventName.c_str()) >= 0;
++static unique_fd attachBtfProgram(const char* type, const char* event) {
++    unique_fd program(retrieveProgramFd(type, event));
++    if (!program.ok()) return {};
++    // BPF_TRACE_RAW_TP resolves the event via attach_btf_id at load time.
++    // The kernel rejects a non-null name on BPF_PROG_TYPE_TRACING.
++    union bpf_attr attr = {};
++    attr.raw_tracepoint.prog_fd = program.get();
++    return unique_fd(android::bpf::bpf(BPF_RAW_TRACEPOINT_OPEN, attr));
+ }
+ 
+-// TODO(b/442884281): Remove this once autoattach is enabled for TimeInState programs
+-static bool attachRawTracepointProgram(const std::string &eventType, const std::string &eventName) {
+-    int prog_fd = retrieveProgramFd(eventType, eventName);
+-    if (prog_fd < 0) return false;
+-    return bpf_attach_raw_tracepoint(prog_fd, eventName.c_str()) >= 0;
++static bool attachTimeInState() {
++    static unique_fd links[3];
++    unique_fd freq = attachBtfProgram("power", "cpu_frequency");
++    if (!freq.ok()) return false;
++    unique_fd cleanup = attachBtfProgram("sched", "sched_process_free");
++    if (!cleanup.ok()) return false;
++    unique_fd sched = attachBtfProgram("sched", "sched_switch");
++    if (!sched.ok()) return false;
++    links[0] = std::move(freq);
++    links[1] = std::move(cleanup);
++    links[2] = std::move(sched);
++    return true;
+ }
+ 
+ static std::optional<uint32_t> getPolicyFreqIdx(uint32_t policy) {
+@@ -205,9 +217,9 @@ bool isTrackingUidTimesSupported() {
+     auto freqs = getCpuFreqs();
+     if (!freqs || freqs->empty()) return false;
+     if (gTracking) return true;
+-    if (retrieveProgramFd("sched", "sched_switch") < 0) return false;
+-    if (retrieveProgramFd("power", "cpu_frequency") < 0) return false;
+-    if (retrieveProgramFd("sched", "sched_process_free") < 0) return false;
++    if (!unique_fd(retrieveProgramFd("sched", "sched_switch")).ok()) return false;
++    if (!unique_fd(retrieveProgramFd("power", "cpu_frequency")).ok()) return false;
++    if (!unique_fd(retrieveProgramFd("sched", "sched_process_free")).ok()) return false;
+     return true;
+ }
+ 
+@@ -273,9 +285,7 @@ bool startTrackingUidTimes() {
+         if (writeToMapEntry(policyFreqIdxFd, &i, &(*freqIdx), BPF_ANY)) return false;
+     }
+ 
+-    gTracking = attachTracepointProgram("sched", "sched_switch") &&
+-            attachTracepointProgram("power", "cpu_frequency") &&
+-            attachRawTracepointProgram("sched", "sched_process_free");
++    gTracking = attachTimeInState();
+     return gTracking;
+ }
+ 

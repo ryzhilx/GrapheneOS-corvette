@@ -6,8 +6,9 @@ import sys
 import xml.etree.ElementTree as ET
 from sources import HERE, MANIFEST
 from checks.touch import TOUCH_RC, harden_touch
+from checks.uff import UFF, fix_uff_iov
 from checks.cne import CNE_XML, restrict_cne
-from checks.qualcomm import disable_xtwifi, exclude_qcc_libs
+from checks.qualcomm import disable_xtwifi, restrict_init, restrict_product
 
 
 PATCHES = HERE.parent / "patches"
@@ -121,9 +122,20 @@ def apply(top):
     if hashlib.sha256(product).hexdigest() == "8cf7fed60abb0143cc49503706f4e17ea121cd92ad7f088d6f6797ccdb3fcb84":
         product = b"".join(s for s in product.splitlines(keepends=True)
                            if s.strip() != b"android.hardware.drm-service.xml \\")
-    product = exclude_qcc_libs(product)
+    product = restrict_product(product)
 
     configs = {}
+    for device, name in (("sm8650-common", "init.network.rc"), ("corvette", "init.camera_process.rc")):
+        path = vendor_mk.parent.parent / device / "proprietary/odm/etc/init" / name
+        data = path.read_bytes()
+        updated = restrict_init(name, data)
+        if data != updated:
+            configs[path] = updated
+    uff = vendor_mk.parent / "proprietary/odm" / UFF
+    data = uff.read_bytes()
+    updated = fix_uff_iov(data)
+    if updated != data:
+        configs[uff] = updated
     cne = vendor_mk.parent / "proprietary/vendor" / CNE_XML
     data = cne.read_bytes()
     updated = restrict_cne(data)

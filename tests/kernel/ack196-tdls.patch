@@ -1,0 +1,81 @@
+diff --git a/qcom/opensource/wlan/qcacld-3.0/core/hdd/inc/wlan_hdd_tdls.h b/qcom/opensource/wlan/qcacld-3.0/core/hdd/inc/wlan_hdd_tdls.h
+index 17869fc..4131e5c 100644
+--- a/qcom/opensource/wlan/qcacld-3.0/core/hdd/inc/wlan_hdd_tdls.h
++++ b/qcom/opensource/wlan/qcacld-3.0/core/hdd/inc/wlan_hdd_tdls.h
+@@ -135,6 +135,12 @@ int wlan_hdd_cfg80211_tdls_oper(struct wiphy *wiphy,
+ 				enum nl80211_tdls_operation oper);
+ #endif
+ 
++/* PJX110 ACK 6.1.196 backports the upstream cfg80211 TDLS callback. */
++#if LINUX_VERSION_CODE >= KERNEL_VERSION(6, 5, 0) || \
++    LINUX_VERSION_CODE == KERNEL_VERSION(6, 1, 196)
++#define HDD_TDLS_MGMT_LINK_ID_AFTER_PEER
++#endif
++
+ #ifdef TDLS_MGMT_VERSION5
+ int wlan_hdd_cfg80211_tdls_mgmt(struct wiphy *wiphy,
+ 				struct net_device *dev, const uint8_t *peer,
+@@ -142,7 +148,7 @@ int wlan_hdd_cfg80211_tdls_mgmt(struct wiphy *wiphy,
+ 				uint16_t status_code, uint32_t peer_capability,
+ 				bool initiator, const uint8_t *buf,
+ 				size_t len, int link_id);
+-#elif (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 5, 0))
++#elif defined(HDD_TDLS_MGMT_LINK_ID_AFTER_PEER)
+ int wlan_hdd_cfg80211_tdls_mgmt(struct wiphy *wiphy,
+ 				struct net_device *dev, const u8 *peer,
+ 				int link_id, u8 action_code,
+diff --git a/qcom/opensource/wlan/qcacld-3.0/core/hdd/src/wlan_hdd_tdls.c b/qcom/opensource/wlan/qcacld-3.0/core/hdd/src/wlan_hdd_tdls.c
+index 042fe43..87f51a8 100644
+--- a/qcom/opensource/wlan/qcacld-3.0/core/hdd/src/wlan_hdd_tdls.c
++++ b/qcom/opensource/wlan/qcacld-3.0/core/hdd/src/wlan_hdd_tdls.c
+@@ -750,6 +750,13 @@ static int wlan_hdd_get_tdls_link_id(struct hdd_context *hdd_ctx, int id)
+ {
+ 	return id;
+ }
++#elif LINUX_VERSION_CODE == KERNEL_VERSION(6, 1, 196)
++static int wlan_hdd_get_tdls_link_id(struct hdd_context *hdd_ctx, int id)
++{
++	if (id >= 0)
++		return id;
++	return cfg_tdls_get_link_id(hdd_ctx->psoc);
++}
+ #else
+ static int wlan_hdd_get_tdls_link_id(struct hdd_context *hdd_ctx, int id)
+ {
+@@ -785,7 +792,7 @@ static int __wlan_hdd_cfg80211_tdls_mgmt(struct wiphy *wiphy,
+ 				bool initiator, const uint8_t *buf,
+ 				size_t len, int link_id)
+ 
+-#elif (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 5, 0))
++#elif defined(HDD_TDLS_MGMT_LINK_ID_AFTER_PEER)
+ static int __wlan_hdd_cfg80211_tdls_mgmt(struct wiphy *wiphy,
+ 				struct net_device *dev,
+ 				const u8 *peer, int link_id,
+@@ -824,8 +831,7 @@ static int __wlan_hdd_cfg80211_tdls_mgmt(struct wiphy *wiphy,
+ 	struct hdd_adapter *adapter = WLAN_HDD_GET_PRIV_PTR(dev);
+ 	struct hdd_context *hdd_ctx = wiphy_priv(wiphy);
+ 	bool tdls_support;
+-#if !defined(TDLS_MGMT_VERSION5) && \
+-	(LINUX_VERSION_CODE < KERNEL_VERSION(6, 5, 0))
++#if !defined(TDLS_MGMT_VERSION5) && !defined(HDD_TDLS_MGMT_LINK_ID_AFTER_PEER)
+ 	int link_id = -1;
+ #endif
+ #if (LINUX_VERSION_CODE < KERNEL_VERSION(3, 15, 0))
+@@ -900,7 +906,7 @@ int wlan_hdd_cfg80211_tdls_mgmt(struct wiphy *wiphy,
+ 					u32 peer_capability, bool initiator,
+ 					const u8 *buf, size_t len, int link_id)
+ 
+-#elif (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 5, 0))
++#elif defined(HDD_TDLS_MGMT_LINK_ID_AFTER_PEER)
+ int wlan_hdd_cfg80211_tdls_mgmt(struct wiphy *wiphy,
+ 					struct net_device *dev,
+ 					const u8 *peer, int link_id,
+@@ -951,7 +957,7 @@ int wlan_hdd_cfg80211_tdls_mgmt(struct wiphy *wiphy,
+ 					      dialog_token, status_code,
+ 					      peer_capability, initiator,
+ 					      buf, len, link_id);
+-#elif (LINUX_VERSION_CODE >= KERNEL_VERSION(6, 5, 0))
++#elif defined(HDD_TDLS_MGMT_LINK_ID_AFTER_PEER)
+ 	errno = __wlan_hdd_cfg80211_tdls_mgmt(wiphy, dev, peer, link_id,
+ 					      action_code, dialog_token,
+ 					      status_code, peer_capability,

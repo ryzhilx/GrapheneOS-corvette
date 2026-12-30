@@ -7,9 +7,11 @@ import sys
 import tempfile
 
 from compat import PATCHES, apply, disable_xtra, pending_patches
-from checks.qualcomm import disable_xtwifi, exclude_qcc_libs
+from checks.qualcomm import disable_xtwifi, restrict_init, restrict_product
 from checks.touch import TOUCH_RC, harden_touch, verify_touch
+from checks.uff import UFF, fix_uff_iov
 from checks.cne import CNE_XML, restrict_cne
+from release_user import verify_patch_set
 
 
 def git(repo, *args):
@@ -17,6 +19,20 @@ def git(repo, *args):
 
 
 def check(top, tmp):
+    verify_patch_set(PATCHES)
+    with tempfile.TemporaryDirectory() as copy:
+        root = shutil.copytree(PATCHES, Path(copy) / "patches")
+        bpf = root / "system/bpfprogs.patch"
+        data = bpf.read_bytes()
+        bpf.unlink()
+        for variant in (None, data + b"\n"):
+            if variant is not None:
+                bpf.write_bytes(variant)
+            try:
+                verify_patch_set(root)
+            except ValueError:
+                continue
+            raise ValueError("Incomplete or modified release patch set accepted")
     expected = {}
     for patch in PATCHES.rglob("*.patch"):
         project = patch.relative_to(PATCHES).with_suffix("")
@@ -40,6 +56,18 @@ def check(top, tmp):
     (tmp / cne).parent.mkdir(parents=True)
     shutil.copyfile(top / cne, tmp / cne)
     expected[tmp / cne] = restrict_cne((top / cne).read_bytes())
+    uff = Path("vendor/oneplus/sm8650-common/proprietary/odm") / UFF
+    (tmp / uff).parent.mkdir(parents=True)
+    shutil.copyfile(top / uff, tmp / uff)
+    original = (tmp / uff).read_bytes()
+    expected[tmp / uff] = fix_uff_iov(original)
+    for data in (original, expected[tmp / uff]):
+        try:
+            fix_uff_iov(data[:-1] + bytes([data[-1] ^ 1]))
+        except ValueError:
+            pass
+        else:
+            raise ValueError("Unexpected UFF HAL accepted")
     touch = Path("vendor/oneplus/sm8650-common/proprietary/odm/etc/init")
     (tmp / touch).mkdir(parents=True)
     for name in TOUCH_RC:
@@ -58,6 +86,8 @@ def check(top, tmp):
         "prebuilts/misc/protobuf_vendorcompat/Android.bp",
         "vendor/oneplus/sm8650-common/Android.bp",
         "vendor/oneplus/sm8650-common/sm8650-common-vendor.mk",
+        "vendor/oneplus/sm8650-common/proprietary/odm/etc/init/init.network.rc",
+        "vendor/oneplus/corvette/proprietary/odm/etc/init/init.camera_process.rc",
         "vendor/oneplus/sm8650-common/proprietary/vendor/etc/izat.conf",
         "vendor/oneplus/sm8650-common/proprietary/odm/etc/izat.conf",
         "vendor/oneplus/sm8650-common/proprietary/vendor/etc/vintf/manifest/android.hardware.drm-service.xml",
@@ -67,7 +97,10 @@ def check(top, tmp):
         shutil.copyfile(top / name, tmp / name)
         if name.endswith("-vendor.mk"):
             path = tmp / name
-            expected[path] = exclude_qcc_libs(path.read_bytes())
+            expected[path] = restrict_product(path.read_bytes())
+        if name.endswith(("/init.network.rc", "/init.camera_process.rc")):
+            path = tmp / name
+            expected[path] = restrict_init(path.name, path.read_bytes())
         if name.endswith("/izat.conf"):
             path = tmp / name
             part = path.parents[1].name

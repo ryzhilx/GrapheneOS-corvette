@@ -1,81 +1,63 @@
 # Структура порта PJX110
 
-`main` хранит манифесты, сборку, патчи внешних проектов и проверки.
-Сборка читает шесть веток из этого же клона через `file://`.
-Локальные ветки и `origin/*` подходят, если их вершины совпадают с закреплёнными ревизиями.
+Ветка `main` содержит манифесты, патчи и инструменты сборки. Исходники
+устройства, ядра и драйверов находятся в шести ветках этого же репозитория.
+Инструкции по подготовке дерева, сборке и подписи — в [README](../README.md).
 
-| Ветка | Каталог в Android | Что менять |
+## Ветки
+
+| Ветка | Каталог в дереве Android | Содержимое |
 |---|---|---|
-| `device-corvette` | `device/oneplus/corvette` | `pjx110.mk`, регистрация продукта, настройки устройства |
-| `device-sm8650-common` | `device/oneplus/sm8650-common` | `BoardConfigCommon.mk`, init, свойства, оверлеи, списки файлов донора |
-| `hardware-oplus` | `hardware/oplus` | HAL, интерфейсы, политики Oplus |
-| `kernel-sm8650` | `kernel/oneplus/sm8650` | ядро, `grapheneos_flags`, `gki_defconfig`, `corvette_va48.config` |
-| `kernel-sm8650-devicetrees` | `kernel/oneplus/sm8650-devicetrees` | DTS и настройки термодатчиков |
-| `kernel-sm8650-modules` | `kernel/oneplus/sm8650-modules` | внешние модули |
+| `device-corvette` | `device/oneplus/corvette` | Описание продукта и настройки PJX110 |
+| `device-sm8650-common` | `device/oneplus/sm8650-common` | Общие настройки платформы, init, оверлеи и списки файлов донора |
+| `hardware-oplus` | `hardware/oplus` | HAL, интерфейсы и политики Oplus |
+| `kernel-sm8650` | `kernel/oneplus/sm8650` | Исходники и конфигурация ядра |
+| `kernel-sm8650-devicetrees` | `kernel/oneplus/sm8650-devicetrees` | Деревья устройств и оборудование платы |
+| `kernel-sm8650-modules` | `kernel/oneplus/sm8650-modules` | Внешние модули ядра |
 
-После коммита в ветке обновите SHA в `manifests/corvette.xml` и `tools/sources.py`.
-Проверить ревизии без синхронизации: `python3 -B tools/sources.py local /dev/null` в WSL.
-При публикации отправляйте связанные ветки вместе с `main`.
+Ревизии веток закреплены в `manifests/corvette.xml` и `tools/sources.py`.
+При обновлении ветки укажите новый SHA в обоих файлах.
 
-## Сборка и проверки
+Для сборки оставайтесь на `main`. Скрипт `tools/sources.py local` ищет
+закреплённые ревизии в локальных ветках и в `origin`. Переключаться между
+ветками вручную не нужно.
 
-- `scripts/linux.sh` готовит новое дерево. Для перехода со старой версии выберите новый
-  `CORVETTE_TOP`: старое дерево содержит локальные правки и другие ревизии.
-- `scripts/` содержит команды Bash для Android, ядра и OTA. Порядок запуска указан в [README](../README.md).
-- `tools/` содержит обработку донора, ядра, ключей и релиза. `tools/checks/` содержит проверки,
-  в том числе те, которые импортируются при подписании. Пример запуска из корня:
-  `PYTHONPATH=tools python3 -B -m checks.check_checkout "$CORVETTE_TOP" /tmp/pjx110-checkout.json`.
-- `assets/pjx110-framework/` копируется в `vendor/oneplus/pjx110-framework/`.
-  Выбранные файлы политик LineageOS читаются из закреплённого коммита `device/lineage/sepolicy`.
-- `apps/graphene-camera/` содержит отдельную сборку камеры. В `tests/` находятся
-  проверки исходников, программы для устройства и эталонный патч для проверки ядра.
+## Как применяются патчи
 
-## Патчи внешних проектов
+| Этап | Что происходит | Где проверить результат |
+|---|---|---|
+| [Подготовка Android](../README.md#сборка) | `scripts/linux.sh` вызывает `tools/compat.py`. Скрипт сверяет ревизии проектов и хеши файлов, затем применяет патчи из `patches/`. | Исходники в `$CORVETTE_TOP` |
+| [Ядро и модули](../README.md#ядро-модули-и-dtbo) | `tools/kernel196.py` собирает ядро в отдельном каталоге, подписывает модули и проверяет совместимость DTB с оверлеями. | `$BUILD/verified/pjx110-kernel/` до переноса в дерево Android |
+| [Камера](../README.md#камера) | `apps/graphene-camera/build.sh` применяет `camera.patch` к копии исходников Camera 95. С параметром `--install-prebuilt` он копирует подписанный APK в дерево Android. | `$CORVETTE_TOP/external/Camera/prebuilt/app-release.apk` |
+| [Выпуск OTA](../README.md#сборка-ota) | `scripts/control_release.sh` запускает сборку, подпись и проверки релиза. `tools/release_user.py` сверяет набор патчей Android, проверяет подписанные файлы и содержимое образов. | `$CORVETTE_WORK/out-release/control-$BUILD_NUMBER/` |
 
-Путь `patches/frameworks/base.patch` соответствует проекту `frameworks/base`.
-Первая строка содержит SHA исходного коммита. `tools/compat.py` проверяет ревизии
-и содержимое файлов перед применением. Повторный запуск пропускает готовые проекты.
-При частично применённом патче или посторонних правках проверка останавливается.
+В `tests/kernel/` лежат патчи с разным назначением. При сборке ядра
+`tools/hardened_kernel.py` применяет `ack196-tdls.patch` и
+`randstruct-modules.patch`. Исправление RichTap уже входит в
+`assets/kernel-6.1.196/pjx110-6.1.196-r2.patch`, а `grapheneos_flags`
+уже есть в `kernel-sm8650`. Повторно применять эти изменения не нужно.
 
-Чтобы обновить патч, подготовьте изменения в отдельной чистой копии проекта.
-Пример из корня порта для изменений отслеживаемых текстовых файлов:
-
-```bash
-project=frameworks/base
-repo="$CORVETTE_TOP/$project"
-{
-    printf 'Base: %s\n\n' "$(git -C "$repo" rev-parse HEAD)"
-    git -C "$repo" diff --full-index --no-ext-diff HEAD
-} > "patches/$project.patch"
-git add "patches/$project.patch"
-```
-
-Для проверки нужен уже подготовленный каталог Android. Тест собирает временные
-копии исходных файлов из Git, применяет патчи и сравнивает результат с этим каталогом:
+После изменения патчей Android сверьте их с исходниками и проверьте
+повторное применение на временной копии. Из корня порта в WSL выполните:
 
 ```bash
 PYTHONPATH=tools python3 -B tests/check_patches.py "$CORVETTE_TOP"
-python3 -B tests/check_iwlan_netd.py "$CORVETTE_TOP"
-python3 -B tests/check_iwlan_rules.py "$CORVETTE_TOP"
 ```
 
-`scripts/build_release.sh` вызывает `tools/compat.py` перед сборкой.
-Все файлы `patches/**/*.patch` должны быть в Git. На этапе `prepare`
-скрипт `tools/release_user.py` повторно проверяет применённые патчи.
-До и после подписи он сверяет SHA-256 `SYSTEM/bin/netd` с проверенной
-сборкой. При смене исходников или компилятора проверьте различия и
-повторите тесты перед обновлением `NETD_SHA256`.
+Проверка сравнивает набор файлов в `patches/` с Git и контрольной суммой
+`PATCH_SET_SHA256` в `tools/release_user.py`. Если изменился состав или
+содержимое патчей, сначала проверьте изменения, затем обновите контрольную
+сумму и повторите тест.
 
-## Контрольная сборка 2026122803
+## Каталоги `main`
 
-База GrapheneOS `2026121600`, Android 17, PJX110. SHA-256 OTA:
-`af2ba9efcc38bdf5f9a8b0443b2a760c1df534c3092a73f7ddcd77387f8e68de`.
-После установки поверх `2026122802` сохранились четыре профиля, FBE,
-SELinux Enforcing и verity enforcing.
-
-`patches/system/netd.patch` сохраняет общий запрет пересылки с `wlan0`.
-Только для `AID_RADIO` с SID `u:r:vendor_nicmd:s0` отдельный путь AIDL
-добавляет правила на два служебных адреса NICM через один из четырёх
-OEM-интерфейсов `r_rmnet_data0`–`r_rmnet_data3`. При проверке на телефоне
-используйте `tests/probe/check_ims.sh` и `tests/probe/watch_iwlan_routes.sh`.
-Проверьте звонок в авиарежиме, возврат на LTE и удаление правил при отключении Wi-Fi.
+| Каталог | Назначение |
+|---|---|
+| `manifests/` | Состав исходников и список APEX для подписи |
+| `patches/` | Патчи по путям проектов Android. Их проверяет и применяет `tools/compat.py` |
+| `assets/` | Файлы для `vendor/oneplus/pjx110-framework`, патчи Linux 6.1.196, список TRIM и таблицы GKI |
+| `apps/` | Исходники и сборка камеры |
+| `scripts/` | Подготовка дерева, сборка Android, ядра и OTA |
+| `tools/` | Обработка донора, модулей и ключей, выпуск и проверка прошивки |
+| `tests/` | Проверки на компьютере и устройстве, патчи для сборки и проверки ядра |
+| `licenses/` | Лицензии сторонних компонентов |

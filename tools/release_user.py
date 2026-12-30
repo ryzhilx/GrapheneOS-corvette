@@ -17,8 +17,9 @@ import zipfile
 from checks.check_boot import digest, ramdisk
 from checks.check_plan import GROUPS, LOCATIONS, OTA
 from checks.touch import verify_touch
+from checks.uff import UFF, FIXED_SHA256 as UFF_SHA256
 from checks.cne import verify_cne
-from checks.qualcomm import verify_qualcomm
+from checks.qualcomm import verify_diagnostics, verify_odm_init, verify_qualcomm, verify_vendor_init
 import dlkm
 import oemcrypto
 import apex_apps
@@ -42,6 +43,27 @@ HEALTH_SHA256 = "e74d6756e5cbb281678d7b9b00b74bc85e13550ab22598cf1754b373f8c7523
 BT_JNI_SHA256 = "944e4a0780b603e41af5911dcc1c20299347a3aa487b827c7743989251b50012"
 # PJX110 2026122803: NICM host rules on reverse RMNET 0..3.
 NETD_SHA256 = "b81eae8948ae742143dcb2de14ba2eb81d026f117c06d4db488ede52f8d1e5b9"
+# Reviewed together for 2026122904. Recheck both sides of the BPF attachment ABI.
+PATCH_SET_SHA256 = "13fe10483293aad3285f21d08ae8ac034ca0e521b2f6edfcae13449432aa6dd6"
+EXCLUDED_MODULES = {
+    "qcom_iommu_debug.ko", "qcom-cpufreq-hw-debug.ko", "debugcc-cliffs.ko", "debugcc-volcano.ko",
+    "coresight-hwevent.ko", "stm_console.ko", "stm_ftrace.ko", "stm_heartbeat.ko",
+}
+LOAD_LISTS = {
+    "VENDOR_DLKM/lib/modules/modules.load": "11732bd9e3c0f947133208bdf2f90d6c9a77dbc0fbb9262857da4f5ed0ea5dae",
+    "VENDOR_BOOT/RAMDISK/lib/modules/modules.load": "3b4278c029cdebe73a3febcd11599878f7c47c857996d902ebc62e6d5375467f",
+    "VENDOR_BOOT/RAMDISK/lib/modules/modules.load.recovery": "9360bd06751071be35351cde39fccbcae679568a97e5e225bd55b1ed85424bc8",
+}
+DTB_SHA256 = {
+    "baseline": "d1f96efab00079a61d86193fd5404c62405efa613c234fcad69876e8393760a3",
+    "pineapple-dt-exp01": "6ebd312eaacf17f70785e4bca1e33f70d7ed01b1f9ca462cddc9c1da01aa07d3",
+}
+SYSTEM_FIXES = {
+    "bin/netd": NETD_SHA256,
+    "etc/bpf/cputimeinstate/timeInState.bpf":
+        "cd8b7edeae90c97185c73b829c281f1ac4337cc3eda9979d3f9ce7a92ca393c9",
+    "lib64/libtimeinstate.so": "bee22de077e9053062a4c2fe6e74e4dea74fb19ad2ceda2711ac0d4b73a51a6a",
+}
 SYSTEMUI_OLD = "0952062075133c814dd53b157d0c566cbe14a3e71203d56444a61b791fa93094"
 AVB_KEYS = {
     "boot": "avb_boot.pem",
@@ -390,7 +412,64 @@ def verify_console(config):
         raise ValueError("Expected only console=null in CONFIG_CMDLINE; rebuild VA48 kernel inputs")
 
 
-def verify_kernel(tree):
+def verify_forced_modules(top, keys, tree):
+    from kernel_inputs import verify_signatures
+    inputs = top / "vendor/oneplus/pjx110-kernel"
+    cert = subprocess.check_output(["openssl", "x509", "-in", keys / "kernel_modules.pem",
+                                    "-outform", "DER"])
+    image = (tree / "BOOT/kernel").read_bytes()
+    if cert not in image or image != (inputs / "Image").read_bytes():
+        raise ValueError("Kernel image or trusted module certificate mismatch")
+    modules = {}
+    for path, expected_hash in LOAD_LISTS.items():
+        if digest(tree / path) != expected_hash:
+            raise ValueError("Unexpected module load order: " + path)
+    for partition, folder, count in (("SYSTEM_DLKM", "system_dlkm", 60),
+                                     ("VENDOR_DLKM", "vendor_dlkm", 336),
+                                     ("VENDOR_BOOT", "vendor_ramdisk", 365)):
+        expected = {p.name: digest(p) for p in (inputs / folder).glob("*.ko")
+                    if p.name not in EXCLUDED_MODULES}
+        found = set()
+        for module in (tree / partition).rglob("*.ko"):
+            if digest(module) != expected.get(module.name):
+                raise ValueError("Module changed during packaging: " + str(module))
+            first = modules.setdefault(module.name, module)
+            if first != module and digest(first) != expected[module.name]:
+                raise ValueError("Inconsistent module copies: " + module.name)
+            found.add(module.name)
+        if len(found) != count or found != expected.keys():
+            raise ValueError("Incorrect signed module inventory: " + partition)
+    if len(modules) != 514:
+        raise ValueError("Expected 514 distinct signed modules")
+    for path in tree.rglob("*.ko"):
+        if path.relative_to(tree).parts[0] not in {"SYSTEM_DLKM", "VENDOR_DLKM", "VENDOR_BOOT"}:
+            raise ValueError("Unexpected kernel module: " + str(path))
+    verify_signatures(modules.values(), top / "kernel/oneplus/sm8650/scripts/extract-module-sig.pl", cert)
+
+
+def verify_dtb(tree, image=None):
+    profile = os.environ.get("CORVETTE_DTB_PROFILE", "baseline")
+    data = (tree / "VENDOR_BOOT/dtb").read_bytes()
+    if hashlib.sha256(data).hexdigest() != DTB_SHA256.get(profile):
+        raise ValueError("Unexpected DTB for profile " + profile)
+    if data != (tree / "RECOVERY/dtb").read_bytes():
+        raise ValueError("Recovery and vendor boot DTB inputs differ")
+    if image is None:
+        return
+    with image.open("rb") as stream:
+        header = stream.read(4096)
+        if header[:8] != b"VNDRBOOT" or struct.unpack_from("<II", header, 8) != (4, 4096):
+            raise ValueError("Unexpected vendor boot header")
+        ramdisk_size, = struct.unpack_from("<I", header, 24)
+        if struct.unpack_from("<II", header, 2096) != (2128, len(data)):
+            raise ValueError("Unexpected vendor boot DTB size")
+        stream.seek(4096 + ((ramdisk_size + 4095) // 4096) * 4096)
+        if stream.read(len(data)) != data:
+            raise ValueError("DTB mismatch in vendor_boot.img")
+
+
+def verify_kernel(tree, top, keys):
+    verify_dtb(tree)
     version = (tree / "META/kernel_version.txt").read_text().strip()
     configs = (tree / "META/kernel_configs.txt").read_text()
     verify_console(configs)
@@ -401,13 +480,33 @@ def verify_kernel(tree):
     if console_args(bootconfig) != ["androidboot.serialconsole=0"]:
         raise ValueError("Expected androidboot.serialconsole=0 in vendor bootconfig")
     config = set(configs.splitlines())
+    embedded = subprocess.check_output(
+        [sys.executable, top / "build/make/tools/extract_kernel.py", "--input", tree / "BOOT/kernel",
+         "--output-configs", "-"], text=True)
+    if set(embedded.splitlines()) != config:
+        raise ValueError("Kernel configuration differs from target-files metadata")
     required = {"CONFIG_ARM64_4K_PAGES=y", "CONFIG_ARM64_VA_BITS=48",
                 "CONFIG_PGTABLE_LEVELS=4", "CONFIG_MODULE_SIG_SHA256=y",
                 'CONFIG_LOCALVERSION="-corvette-va48"'}
-    if "-corvette-va48" not in version or not required <= config:
-        raise ValueError("Expected VA48 kernel in target-files: " + version)
+    required.update({
+        "CONFIG_MODULE_SIG_FORCE=y", "CONFIG_RANDSTRUCT_FULL=y", "CONFIG_TRIM_UNUSED_KSYMS=y",
+        "CONFIG_ARM64_BTI_KERNEL=y", "CONFIG_ARM64_PTR_AUTH_KERNEL=y", "CONFIG_CFI_CLANG=y",
+        "CONFIG_SHADOW_CALL_STACK=y", "CONFIG_RANDOMIZE_KSTACK_OFFSET_DEFAULT=y",
+        "CONFIG_SECURITY_LOCKDOWN_LSM_EARLY=y", "CONFIG_LOCK_DOWN_KERNEL_FORCE_CONFIDENTIALITY=y",
+        "CONFIG_INIT_ON_ALLOC_DEFAULT_ON=y", "CONFIG_INIT_ON_FREE_DEFAULT_ON=y",
+        "CONFIG_PAGE_SANITIZE_VERIFY=y", "CONFIG_DEBUG_CREDENTIALS=y", "CONFIG_DEBUG_SG=y",
+        "CONFIG_ARCH_MMAP_RND_BITS=33", "CONFIG_ARCH_MMAP_RND_COMPAT_BITS=16",
+        "CONFIG_MAGIC_SYSRQ_DEFAULT_ENABLE=0x0",
+        "CONFIG_RANDOMIZE_BASE=y", "CONFIG_ARM64_E0PD=y", "CONFIG_UNMAP_KERNEL_AT_EL0=y",
+        "CONFIG_ARM64_MTE=y", "CONFIG_KASAN_HW_TAGS=y", "CONFIG_IOMMU_DEFAULT_DMA_STRICT=y",
+        "CONFIG_ARM_SMMU_DISABLE_BYPASS_BY_DEFAULT=y", "CONFIG_HARDENED_USERCOPY=y",
+        "CONFIG_FORTIFY_SOURCE=y", "CONFIG_STRICT_KERNEL_RWX=y", "CONFIG_STRICT_MODULE_RWX=y",
+    })
+    if not version.startswith("6.1.196-corvette-va48-") or required - config:
+        raise ValueError(f"Unexpected release kernel {version}; missing {sorted(required - config)}")
     if b"grapheneos_flags\0" not in (tree / "BOOT/kernel").read_bytes():
         raise ValueError("Kernel is missing grapheneos_flags")
+    verify_forced_modules(top, keys, tree)
     return version
 
 
@@ -425,12 +524,16 @@ def verify_device_properties(tree):
 
 
 def verify_release_fixes(tree, tools):
-    if digest(tree / "SYSTEM/bin/netd") != NETD_SHA256:
-        raise ValueError("Unexpected netd binary: review the PJX110 IWLAN patch and rebuild")
+    if digest(tree / "ODM" / UFF) != UFF_SHA256:
+        raise ValueError("Missing or unexpected UFF Netlink buffer fix")
+    for name, expected in SYSTEM_FIXES.items():
+        if digest(tree / "SYSTEM" / name) != expected:
+            raise ValueError("Unexpected release binary: " + name)
     verify_device_properties(tree)
     verify_touch(tree / "ODM/etc/init")
     verify_cne(tree)
     verify_qualcomm(tree)
+    verify_diagnostics(tree)
     with (tree / "IMAGES/dtbo.img").open("rb") as f:
         if hashlib.sha256(f.read(DTBO_BYTES)).hexdigest() != DTBO_THERMAL:
             raise ValueError("DTBO is not the verified thermal build")
@@ -457,8 +560,18 @@ def verify_release_fixes(tree, tools):
         raise ValueError("PinnerService 32-bit entries are still present")
 
 
+def verify_patch_set(root):
+    # Include paths so a move to a different Android project also requires review.
+    h = hashlib.sha256()
+    for p in sorted(root.rglob("*.patch"), key=lambda p: p.as_posix()):
+        h.update(p.relative_to(root).as_posix().encode() + b"\0" + hashlib.sha256(p.read_bytes()).digest())
+    if h.hexdigest() != PATCH_SET_SHA256:
+        raise ValueError("Review release patch set: " + h.hexdigest())
+
+
 def verify_source_fixes(top):
-    from compat import pending_patches
+    from compat import PATCHES, pending_patches
+    verify_patch_set(PATCHES)
     pending = pending_patches(top)
     if pending:
         raise ValueError("Unapplied release patches: " + ", ".join(str(p) for _, p in pending))
@@ -496,7 +609,7 @@ def prepare(top, keys, archive):
     if not original.is_dir():
         raise ValueError("Run the full user otapackage first")
     verify_source_fixes(top)
-    verify_kernel(original)
+    verify_kernel(original, top, keys)
     verify_release_fixes(original, tools)
     props = read_props((original / "SYSTEM/build.prop").read_text())
     if (props.get("ro.build.type") != "user" or props.get("ro.build.tags") != "test-keys"
@@ -680,12 +793,13 @@ def sign(top, keys, reuse=False):
 
 
 def verify_signed(top, keys, full=True):
+    verify_source_fixes(top)
     tools = top / "out/host/linux-x86/bin"
     if not SIGNED_ZIP.is_file():
         raise ValueError("Run sign first")
     if not SIGNED_TREE.is_dir():
         extract_zip(SIGNED_ZIP, SIGNED_TREE)
-    kernel_version = verify_kernel(SIGNED_TREE)
+    kernel_version = verify_kernel(SIGNED_TREE, top, keys)
     verify_release_fixes(SIGNED_TREE, tools)
     props = read_props((SIGNED_TREE / "SYSTEM/build.prop").read_text())
     fp = props.get("ro.system.build.fingerprint", "")
@@ -832,6 +946,65 @@ def package(top, keys, dest, *, tree=None, suffix=""):
     print("Release OTA:", target, report["sha256"], flush=True)
 
 
+def verify_module_image(tree, folder, files):
+    root = tree / folder / "lib/modules"
+    expected = {p.name: digest(p) for p in root.iterdir()
+                if p.name.endswith(".ko") or p.name.startswith("modules.")}
+    if expected.keys() & EXCLUDED_MODULES or files != expected:
+        raise ValueError("Packed module inventory or metadata mismatch: " + folder)
+    deps = (root / "modules.dep").read_text()
+    if any(name in deps for name in EXCLUDED_MODULES):
+        raise ValueError("Excluded debug module in dependencies: " + folder)
+
+
+def verify_image_fixes(name, raw, tools, tmp, tree):
+    if name == "vendor_boot":
+        verify_dtb(tree, raw)
+        archive = tmp / "vendor_ramdisk.lz4"
+        with raw.open("rb") as stream:
+            size, = struct.unpack_from("<I", stream.read(4096), 24)
+            archive.write_bytes(stream.read(size))
+        files = {path.removeprefix("lib/modules/"): hashlib.sha256(data).hexdigest()
+                 for path, (_, data) in ramdisk(archive).items()
+                 if path.startswith("lib/modules/") and
+                 (path.endswith(".ko") or Path(path).name.startswith("modules."))}
+        verify_module_image(tree, "VENDOR_BOOT/RAMDISK", files)
+    elif name == "vendor_dlkm":
+        out = tmp / name
+        out.mkdir()
+        subprocess.run([tools / "fsck.erofs", "--no-preserve", "--extract=" + str(out), raw],
+                       check=True)
+        root = out / "lib/modules"
+        files = {p.relative_to(root).as_posix(): digest(p) for p in root.rglob("*")
+                 if p.name.endswith(".ko") or p.name.startswith("modules.")}
+        verify_module_image(tree, "VENDOR_DLKM", files)
+    elif name == "system":
+        for path, expected in SYSTEM_FIXES.items():
+            out = tmp / Path(path).name
+            subprocess.run([tools / "debugfs_static", "-R", f"dump /system/{path} {out}", raw],
+                           check=True)
+            if not out.is_file() or digest(out) != expected:
+                raise ValueError("Unexpected file in system.img: " + path)
+    elif name in ("odm", "vendor"):
+        out = tmp / name
+        out.mkdir()
+        subprocess.run([tools / "fsck.erofs", "--no-preserve", "--extract=" + str(out), raw],
+                       check=True)
+        if name == "vendor":
+            verify_vendor_init(out)
+            return
+        verify_odm_init(out)
+        if (out / UFF).is_symlink() or digest(out / UFF) != UFF_SHA256:
+            raise ValueError("Unexpected UFF in odm.img")
+    elif name == "boot":
+        kernel = (tree / "BOOT/kernel").read_bytes()
+        with raw.open("rb") as stream:
+            header = stream.read(4096)
+            if (header[:8] != b"ANDROID!" or struct.unpack_from("<I", header, 8)[0] != len(kernel)
+                    or stream.read(len(kernel)) != kernel):
+                raise ValueError("Kernel mismatch in boot.img")
+
+
 def verify_ota(top, keys, dest, package_path, metadata_path, tree=SIGNED_TREE):
     tools = top / "out/host/linux-x86/bin"
     cert = keys / "releasekey.x509.pem"
@@ -890,6 +1063,7 @@ def verify_ota(top, keys, dest, package_path, metadata_path, tree=SIGNED_TREE):
             raw_hashes[name] = h
             if raw.stat().st_size != next(fields(info, 1)) or h != next(fields(info, 2)).hex():
                 raise ValueError("Payload image mismatch: " + name)
+            verify_image_fixes(name, raw, tools, Path(tmp), tree)
             if sparse:
                 raw.unlink()
     with zipfile.ZipFile(package_path) as z:
@@ -920,7 +1094,9 @@ def main():
     elif a.stage == "prepare-verify":
         verify_signed(top, keys, full=False)
     elif a.stage == "package":
-        verify_kernel(SIGNED_TREE)
+        verify_source_fixes(top)
+        verify_release_fixes(SIGNED_TREE, top / "out/host/linux-x86/bin")
+        verify_kernel(SIGNED_TREE, top, keys)
         package(top, keys, out, suffix="-va48")
 
 

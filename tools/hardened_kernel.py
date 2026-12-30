@@ -104,7 +104,53 @@ def check_console(path):
     return lines[0]
 
 
-def build(top, dest, donor=None):
+MEMORY_CHECKS = (
+    "CONFIG_RANDOMIZE_KSTACK_OFFSET_DEFAULT=y",
+    "CONFIG_INIT_ON_FREE_DEFAULT_ON=y",
+    "CONFIG_DEBUG_CREDENTIALS=y",
+    "CONFIG_DEBUG_SG=y",
+)
+
+
+LOCKDOWN = (
+    "CONFIG_SECURITY_LOCKDOWN_LSM=y",
+    "CONFIG_SECURITY_LOCKDOWN_LSM_EARLY=y",
+    "CONFIG_LOCK_DOWN_KERNEL_FORCE_CONFIDENTIALITY=y",
+)
+
+
+def prepare_randstruct(kernel):
+    # Clang randomizes structs made up entirely of function pointers.
+    modules = kernel.with_name("sm8650-modules")
+    git(modules, "apply", "--whitespace=error", PATCH.with_name("randstruct-modules.patch"))
+
+
+def verify_randstruct(out, abi):
+    seed = out / "scripts/basic/randstruct.seed"
+    if seed.stat().st_mode & 0o077:
+        raise ValueError("Insecure RANDSTRUCT seed permissions")
+    raw = seed.read_bytes().strip()
+    if not re.fullmatch(rb"[0-9a-f]{64}", raw):
+        raise ValueError("Invalid RANDSTRUCT seed")
+    tag = "RANDSTRUCT_" + hashlib.sha256(raw).hexdigest()
+    if tag.encode() not in (out / "arch/arm64/boot/Image").read_bytes():
+        raise ValueError("Kernel RANDSTRUCT tag mismatch")
+    for name, info in abi["modules"].items():
+        if not info["vermagic"].endswith(tag):
+            raise ValueError("Module RANDSTRUCT tag mismatch: " + name)
+    print("Verified RANDSTRUCT tag for kernel and", len(abi["modules"]), "modules")
+
+
+def build(top, dest, donor=None, *, bti=False, force_sig=False, memory_checks=False,
+          lockdown=False, randstruct=False, ack_patch=None, keep=None, sanitize_patch=None):
+    if sanitize_patch and not keep:
+        raise ValueError("Page verification experiment requires the TRIM baseline")
+    if keep is not None and not (keep and ack_patch and lockdown and randstruct):
+        raise ValueError("TRIM requires the full ACK configuration and a symbol list")
+    if (lockdown or randstruct) and not memory_checks:
+        raise ValueError("Experiment requires the memory checks baseline")
+    if memory_checks and not (bti and force_sig):
+        raise ValueError("Memory checks require the BTI + FORCE experiment")
     if sys.platform != "linux" or os.geteuid() == 0 or dest.is_relative_to(top):
         raise ValueError("Use a new independent native Linux directory as builder")
     donor = Path(donor or Path(os.environ.get("CORVETTE_WORK", Path.home() / "corvette-work")) / "donor").resolve()
@@ -122,6 +168,25 @@ def build(top, dest, donor=None):
         git(target, "checkout", "--detach", ONEPLUS[repo])
     kernel = dest / KERNEL
     verify_patch(kernel)
+    if randstruct:
+        prepare_randstruct(kernel)
+    if ack_patch:
+        if hashlib.sha256(ack_patch.read_bytes()).hexdigest() != \
+                "4710d441b0bbae95e96b90471f6ec0a31e3cc4d113e7d6b0b973078cee987e15":
+            raise ValueError("Expected PJX110 ACK 6.1.196 r2 with RichTap")
+        git(kernel, "apply", "--index", "--whitespace=nowarn", ack_patch)
+        if git(kernel, "write-tree").strip() != b"7c615e2e47a04fc407ea2bb216135a6f3e929e29":
+            raise ValueError("Unexpected ACK tree")
+        git(dest / (KERNEL + "-modules"), "apply", "--whitespace=error",
+            PATCH.with_name("ack196-tdls.patch"))
+    if sanitize_patch:
+        # GrapheneOS/kernel_common-6.1 f0ba9cdb4b184d4be28cc85544500767d6a371b3
+        data = sanitize_patch.read_bytes()
+        if hashlib.sha256(data).hexdigest() != \
+                "bb31e0bad7d95e092d8d34a70b34a7a71b7cc4f97381f398157982ea4359be83":
+            raise ValueError("Unexpected GrapheneOS page sanitization patch")
+        subprocess.run(["git", "apply", "--index", "--whitespace=error", "-"],
+                       input=data, cwd=kernel, check=True)
     cmdline = check_console(kernel / "arch/arm64/configs/gki_defconfig")
     policy = top / "system/sepolicy"
     check_contract(kernel, (top / "frameworks/base" / JAVA).read_text(),
@@ -140,7 +205,24 @@ def build(top, dest, donor=None):
     key_config = f'CONFIG_MODULE_SIG_KEY="{key}"'
     with config.open("a") as f:
         f.write("\n" + fragment.read_text() + "\n" + key_config + "\n")
-    env = dict(os.environ, KERNEL_JOBS="16", PYTHONDONTWRITEBYTECODE="1")
+        if bti:
+            f.write("CONFIG_ARM64_BTI_KERNEL=y\n")
+        if force_sig:
+            f.write("CONFIG_MODULE_SIG_FORCE=y\n")
+        if memory_checks:
+            f.write("\n".join(MEMORY_CHECKS) + "\n")
+        if lockdown:
+            f.write("\n".join(LOCKDOWN) + "\n")
+        if randstruct:
+            f.write("CONFIG_RANDSTRUCT_FULL=y\n")
+        if keep:
+            (kernel / "corvette.ksyms").write_text("\n".join(sorted(keep)) + "\n")
+            f.write('CONFIG_TRIM_UNUSED_KSYMS=y\nCONFIG_UNUSED_KSYMS_WHITELIST="corvette.ksyms"\n')
+        if sanitize_patch:
+            f.write("CONFIG_PAGE_SANITIZE_VERIFY=y\nCONFIG_ARCH_MMAP_RND_BITS=33\n"
+                    "CONFIG_ARCH_MMAP_RND_COMPAT_BITS=16\nCONFIG_MAGIC_SYSRQ_DEFAULT_ENABLE=0x0\n")
+    env = dict(os.environ, KERNEL_JOBS=os.environ.get("KERNEL_JOBS", "16"),
+               PYTHONDONTWRITEBYTECODE="1")
     def run(*cmd):
         subprocess.run(cmd, cwd=dest, env=env, check=True)
     out = dest / "out/sm8650"
@@ -149,14 +231,46 @@ def build(top, dest, donor=None):
     required = {cmdline, "CONFIG_ARM64_4K_PAGES=y", "CONFIG_ARM64_VA_BITS_48=y", "CONFIG_ARM64_VA_BITS=48",
                 "CONFIG_PGTABLE_LEVELS=4", "CONFIG_SECURITY_SELINUX=y", "CONFIG_AUDIT=y",
                 'CONFIG_LOCALVERSION="-corvette-va48"', key_config, "CONFIG_MODULE_SIG_SHA256=y"}
+    if bti:
+        required.update({"CONFIG_ARM64_BTI=y", "CONFIG_ARM64_BTI_KERNEL=y",
+                         "CONFIG_ARM64_PTR_AUTH_KERNEL=y", "CONFIG_SHADOW_CALL_STACK=y",
+                         "CONFIG_CFI_CLANG=y", "# CONFIG_CFI_PERMISSIVE is not set"})
+    if force_sig:
+        required.update({"CONFIG_MODULE_SIG_FORCE=y", "CONFIG_MODULE_SIG=y",
+                         "CONFIG_SYSTEM_TRUSTED_KEYRING=y", 'CONFIG_SYSTEM_TRUSTED_KEYS=""'})
+        if "CONFIG_MODULE_SIG_PROTECT=y" in lines:
+            raise ValueError("GKI symbol protection conflicts with signature enforcement")
+    if memory_checks:
+        required.update(MEMORY_CHECKS)
+        required.update({"CONFIG_RANDOMIZE_KSTACK_OFFSET=y", "CONFIG_INIT_ON_ALLOC_DEFAULT_ON=y"})
+    if lockdown:
+        required.update(LOCKDOWN)
+    if randstruct:
+        required.update({"CONFIG_CC_HAS_RANDSTRUCT=y", "CONFIG_RANDSTRUCT_FULL=y",
+                         "CONFIG_RANDSTRUCT=y", "CONFIG_MODVERSIONS=y"})
+    if keep:
+        required.update({"CONFIG_TRIM_UNUSED_KSYMS=y", 'CONFIG_UNUSED_KSYMS_WHITELIST="corvette.ksyms"'})
+    elif lockdown and randstruct:
+        required.add("# CONFIG_TRIM_UNUSED_KSYMS is not set")
+    if sanitize_patch:
+        required.update({"CONFIG_PAGE_SANITIZE_VERIFY=y", "CONFIG_INIT_ON_FREE_DEFAULT_ON=y",
+                         "CONFIG_ARCH_MMAP_RND_BITS=33", "CONFIG_ARCH_MMAP_RND_COMPAT_BITS=16",
+                         "CONFIG_MAGIC_SYSRQ_DEFAULT_ENABLE=0x0", "# CONFIG_PAGE_POISONING is not set"})
     if required - lines:
         raise ValueError(required - lines)
+    finish_build(dest, donor, run, randstruct)
+
+
+def finish_build(dest, donor, run, randstruct):
+    out = dest / "out/sm8650"
     for target in ("Image", "modules", "dtbs"):
         run("bash", HERE.parent / "scripts/kernel.sh", dest, target)
     run(sys.executable, "-B", HERE / "ext_modules.py", dest)
     report = out / "abi-all.json"
     run(sys.executable, "-B", HERE / "checks/check_modules.py", dest, report)
     abi = json.loads(report.read_text())
+    if randstruct:
+        verify_randstruct(out, abi)
     if any(p["missing"] for p in abi["partitions"].values()) or "-corvette-va48" not in abi["release"]:
         raise ValueError("Incomplete or mismatched kernel modules")
     if b"grapheneos_flags\0" not in (out / "arch/arm64/boot/Image").read_bytes():
@@ -174,11 +288,20 @@ def build(top, dest, donor=None):
 
 
 if __name__ == "__main__":
-    if sys.argv[1] == "build":
+    checks = ("build-bti-checks", "build-lockdown", "build-randstruct", "build-combined")
+    modes = ("build", "build-bti", "build-bti-sig", *checks)
+    if sys.argv[1] in modes:
         if len(sys.argv) not in (4, 5):
-            raise SystemExit("Use python3 -B tools/hardened_kernel.py build TOP DEST [DONOR]")
+            raise SystemExit("Use python3 -B tools/hardened_kernel.py " + "|".join(modes) + " TOP DEST [DONOR]")
+        mode = sys.argv[1]
+        randstruct = mode in ("build-randstruct", "build-combined")
+        if randstruct:
+            os.umask(0o077)
         build(Path(sys.argv[2]).resolve(), Path(sys.argv[3]).resolve(),
-              Path(sys.argv[4]).resolve() if len(sys.argv) == 5 else None)
+              Path(sys.argv[4]).resolve() if len(sys.argv) == 5 else None,
+              bti=mode != "build", force_sig=mode == "build-bti-sig" or mode in checks,
+              memory_checks=mode in checks, lockdown=mode in ("build-lockdown", "build-combined"),
+              randstruct=randstruct)
     else:
         mode, first, second = sys.argv[1:]
         if mode != "test":

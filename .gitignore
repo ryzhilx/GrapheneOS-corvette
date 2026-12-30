@@ -40,6 +40,7 @@ corvette-forks/
 *.key
 *.pfx
 *.avbpubkey
+randstruct.seed
 keystore.properties
 .env
 .env.*

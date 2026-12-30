@@ -26,5 +26,10 @@ python3 -B "$here/tools/release_user.py" prepare
 python3 -B "$here/tools/apex_apps.py"
 for stage in sign verify package; do
     python3 -B "$here/tools/release_user.py" "$stage"
+    if [[ "$stage" == verify ]]; then
+        python3 -B "$here/tests/check_privacy_policy.py" "$PWD" \
+            "$PWD/.repo/pjx110-release-user-signed/ODM/etc/selinux/precompiled_sepolicy"
+        python3 -B "$here/tests/check_vendor_privacy.py" "$PWD"
+    fi
 done
 sha256sum "$CORVETTE_OUT_RELEASE"/*.zip

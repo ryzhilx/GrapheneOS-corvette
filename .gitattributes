@@ -3,5 +3,7 @@
 *.patch text eol=lf
 # Unified diff context lines begin with a space, including blank lines.
 patches/**/*.patch -whitespace
+tests/kernel/*.patch -whitespace
+assets/kernel-6.1.196/*.patch -whitespace
 *.sh text eol=lf
 *.py text eol=lf

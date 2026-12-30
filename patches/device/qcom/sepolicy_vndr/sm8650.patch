@@ -1,5 +1,20 @@
 Base: d2c4e54d56fe2d78de8c023ef70ba78da1ec7899
 
+diff --git a/generic/vendor/common/init_shell.te b/generic/vendor/common/init_shell.te
+index b32787411af3af55170b928eeb63f1a7e9b72432..b7738d3575a58222b4da6e72b0736590d7defdc6 100644
+--- a/generic/vendor/common/init_shell.te
++++ b/generic/vendor/common/init_shell.te
+@@ -56,10 +56,8 @@
+ allow vendor_qti_init_shell vendor_sysfs_cpu_boost:dir r_dir_perms;
+ allow vendor_qti_init_shell vendor_sysfs_cpu_boost:file rw_file_perms;
+ 
+-# for insmod of iris ko, this is needed.
+ # fowner and fsetid are needed for chmod display nodes.
+ allow vendor_qti_init_shell self:capability {
+-    sys_module
+     net_admin
+     chown
+     fowner
 diff --git a/generic/vendor/test/pdt_app.te b/generic/vendor/test/pdt_app.te
 index d785503b39d707a8c0a56905fa41133eca52b9af..d9d9b2b0cd83f6c49878d49d835b6a75f3ef7b27 100644
 --- a/generic/vendor/test/pdt_app.te

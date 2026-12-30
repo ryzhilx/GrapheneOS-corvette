@@ -1,0 +1,575 @@
+diff --git a/oplus/kernel/charger/v2/oplus_chg_wls.c b/oplus/kernel/charger/v2/oplus_chg_wls.c
+index edf1378d3f506332716ea4901e0b89cb69dda0bc..9817ce70240279a9fa858f3f2a28018dca9ea450 100644
+--- a/oplus/kernel/charger/v2/oplus_chg_wls.c
++++ b/oplus/kernel/charger/v2/oplus_chg_wls.c
+@@ -9419,64 +9419,64 @@ static int oplus_chg_wls_rx_exit_state_error(struct oplus_chg_wls *wls_dev)
+ 
+ struct oplus_chg_wls_state_handler oplus_chg_wls_rx_state_handler[] = {
+ 	[OPLUS_CHG_WLS_RX_STATE_DEFAULT] = {
+-		NULL,
+-		oplus_chg_wls_rx_handle_state_default,
+-		oplus_chg_wls_rx_exit_state_default
++		.enter_state = NULL,
++		.handle_state = oplus_chg_wls_rx_handle_state_default,
++		.exit_state = oplus_chg_wls_rx_exit_state_default
+ 	},
+ 	[OPLUS_CHG_WLS_RX_STATE_BPP] = {
+-		oplus_chg_wls_rx_enter_state_bpp,
+-		oplus_chg_wls_rx_handle_state_bpp,
+-		oplus_chg_wls_rx_exit_state_bpp
++		.enter_state = oplus_chg_wls_rx_enter_state_bpp,
++		.handle_state = oplus_chg_wls_rx_handle_state_bpp,
++		.exit_state = oplus_chg_wls_rx_exit_state_bpp
+ 	},
+ 	[OPLUS_CHG_WLS_RX_STATE_EPP] = {
+-		oplus_chg_wls_rx_enter_state_epp,
+-		oplus_chg_wls_rx_handle_state_epp,
+-		oplus_chg_wls_rx_exit_state_epp
++		.enter_state = oplus_chg_wls_rx_enter_state_epp,
++		.handle_state = oplus_chg_wls_rx_handle_state_epp,
++		.exit_state = oplus_chg_wls_rx_exit_state_epp
+ 	},
+ 	[OPLUS_CHG_WLS_RX_STATE_EPP_PLUS] = {
+-		oplus_chg_wls_rx_enter_state_epp_plus,
+-		oplus_chg_wls_rx_handle_state_epp_plus,
+-		oplus_chg_wls_rx_exit_state_epp_plus,
++		.enter_state = oplus_chg_wls_rx_enter_state_epp_plus,
++		.handle_state = oplus_chg_wls_rx_handle_state_epp_plus,
++		.exit_state = oplus_chg_wls_rx_exit_state_epp_plus,
+ 	},
+ 	[OPLUS_CHG_WLS_RX_STATE_FAST] = {
+-		oplus_chg_wls_rx_enter_state_fast,
+-		oplus_chg_wls_rx_handle_state_fast,
+-		oplus_chg_wls_rx_exit_state_fast,
++		.enter_state = oplus_chg_wls_rx_enter_state_fast,
++		.handle_state = oplus_chg_wls_rx_handle_state_fast,
++		.exit_state = oplus_chg_wls_rx_exit_state_fast,
+ 	},
+ 	[OPLUS_CHG_WLS_RX_STATE_FFC] = {
+-		oplus_chg_wls_rx_enter_state_ffc,
+-		oplus_chg_wls_rx_handle_state_ffc,
+-		oplus_chg_wls_rx_exit_state_ffc,
++		.enter_state = oplus_chg_wls_rx_enter_state_ffc,
++		.handle_state = oplus_chg_wls_rx_handle_state_ffc,
++		.exit_state = oplus_chg_wls_rx_exit_state_ffc,
+ 	},
+ 	[OPLUS_CHG_WLS_RX_STATE_DONE] = {
+-		oplus_chg_wls_rx_enter_state_done,
+-		oplus_chg_wls_rx_handle_state_done,
+-		oplus_chg_wls_rx_exit_state_done,
++		.enter_state = oplus_chg_wls_rx_enter_state_done,
++		.handle_state = oplus_chg_wls_rx_handle_state_done,
++		.exit_state = oplus_chg_wls_rx_exit_state_done,
+ 	},
+ 	[OPLUS_CHG_WLS_RX_STATE_QUIET] = {
+-		oplus_chg_wls_rx_enter_state_quiet,
+-		oplus_chg_wls_rx_handle_state_quiet,
+-		oplus_chg_wls_rx_exit_state_quiet,
++		.enter_state = oplus_chg_wls_rx_enter_state_quiet,
++		.handle_state = oplus_chg_wls_rx_handle_state_quiet,
++		.exit_state = oplus_chg_wls_rx_exit_state_quiet,
+ 	},
+ 	[OPLUS_CHG_WLS_RX_STATE_STOP] = {
+-		oplus_chg_wls_rx_enter_state_stop,
+-		oplus_chg_wls_rx_handle_state_stop,
+-		oplus_chg_wls_rx_exit_state_stop,
++		.enter_state = oplus_chg_wls_rx_enter_state_stop,
++		.handle_state = oplus_chg_wls_rx_handle_state_stop,
++		.exit_state = oplus_chg_wls_rx_exit_state_stop,
+ 	},
+ 	[OPLUS_CHG_WLS_RX_STATE_DEBUG] = {
+-		oplus_chg_wls_rx_enter_state_debug,
+-		oplus_chg_wls_rx_handle_state_debug,
+-		oplus_chg_wls_rx_exit_state_debug,
++		.enter_state = oplus_chg_wls_rx_enter_state_debug,
++		.handle_state = oplus_chg_wls_rx_handle_state_debug,
++		.exit_state = oplus_chg_wls_rx_exit_state_debug,
+ 	},
+ 	[OPLUS_CHG_WLS_RX_STATE_FTM] = {
+-		oplus_chg_wls_rx_enter_state_ftm,
+-		oplus_chg_wls_rx_handle_state_ftm,
+-		oplus_chg_wls_rx_exit_state_ftm,
++		.enter_state = oplus_chg_wls_rx_enter_state_ftm,
++		.handle_state = oplus_chg_wls_rx_handle_state_ftm,
++		.exit_state = oplus_chg_wls_rx_exit_state_ftm,
+ 	},
+ 	[OPLUS_CHG_WLS_RX_STATE_ERROR] = {
+-		oplus_chg_wls_rx_enter_state_error,
+-		oplus_chg_wls_rx_handle_state_error,
+-		oplus_chg_wls_rx_exit_state_error,
++		.enter_state = oplus_chg_wls_rx_enter_state_error,
++		.handle_state = oplus_chg_wls_rx_handle_state_error,
++		.exit_state = oplus_chg_wls_rx_exit_state_error,
+ 	},
+ };
+ 
+diff --git a/qcom/opensource/camera-kernel/drivers/camera_main.c b/qcom/opensource/camera-kernel/drivers/camera_main.c
+index 72e2cfe35f170a530221890fd4e6fda78068b7ad..a1290f1e0d4b6805f4d51a42a0d39d3c9dc94993 100644
+--- a/qcom/opensource/camera-kernel/drivers/camera_main.c
++++ b/qcom/opensource/camera-kernel/drivers/camera_main.c
+@@ -82,106 +82,106 @@ struct camera_submodule {
+ };
+ 
+ static const struct camera_submodule_component camera_base[] = {
+-	{&cam_req_mgr_init, &cam_req_mgr_exit},
+-	{&cam_sync_init, &cam_sync_exit},
+-	{&cam_smmu_init_module, &cam_smmu_exit_module},
+-	{&cam_cpas_dev_init_module, &cam_cpas_dev_exit_module},
+-	{&cam_cdm_intf_init_module, &cam_cdm_intf_exit_module},
+-	{&cam_hw_cdm_init_module, &cam_hw_cdm_exit_module},
++	{.init = &cam_req_mgr_init, .exit = &cam_req_mgr_exit},
++	{.init = &cam_sync_init, .exit = &cam_sync_exit},
++	{.init = &cam_smmu_init_module, .exit = &cam_smmu_exit_module},
++	{.init = &cam_cpas_dev_init_module, .exit = &cam_cpas_dev_exit_module},
++	{.init = &cam_cdm_intf_init_module, .exit = &cam_cdm_intf_exit_module},
++	{.init = &cam_hw_cdm_init_module, .exit = &cam_hw_cdm_exit_module},
+ /*ifdef OPLUS_FEATURE_CAMERA_COMMON */
+-	{&cam_tof8801_driver_init, &cam_tof8801_driver_exit},
++	{.init = &cam_tof8801_driver_init, .exit = &cam_tof8801_driver_exit},
+ /*end OPLUS_FEATURE_CAMERA_COMMON*/
+ };
+ 
+ static const struct camera_submodule_component camera_tfe[] = {
+ #ifdef CONFIG_SPECTRA_TFE
+-	{&cam_csid_ppi100_init_module, &cam_csid_ppi100_exit_module},
+-	{&cam_tfe_init_module, &cam_tfe_exit_module},
+-	{&cam_tfe_csid_init_module, &cam_tfe_csid_exit_module},
++	{.init = &cam_csid_ppi100_init_module, .exit = &cam_csid_ppi100_exit_module},
++	{.init = &cam_tfe_init_module, .exit = &cam_tfe_exit_module},
++	{.init = &cam_tfe_csid_init_module, .exit = &cam_tfe_csid_exit_module},
+ #endif
+ };
+ 
+ static const struct camera_submodule_component camera_isp[] = {
+ #ifdef CONFIG_SPECTRA_ISP
+-	{&cam_ife_csid_init_module, &cam_ife_csid_exit_module},
+-	{&cam_ife_csid_lite_init_module, &cam_ife_csid_lite_exit_module},
+-	{&cam_vfe_init_module, &cam_vfe_exit_module},
+-	{&cam_sfe_init_module, &cam_sfe_exit_module},
+-	{&cam_isp_dev_init_module, &cam_isp_dev_exit_module},
++	{.init = &cam_ife_csid_init_module, .exit = &cam_ife_csid_exit_module},
++	{.init = &cam_ife_csid_lite_init_module, .exit = &cam_ife_csid_lite_exit_module},
++	{.init = &cam_vfe_init_module, .exit = &cam_vfe_exit_module},
++	{.init = &cam_sfe_init_module, .exit = &cam_sfe_exit_module},
++	{.init = &cam_isp_dev_init_module, .exit = &cam_isp_dev_exit_module},
+ #endif
+ };
+ 
+ static const struct camera_submodule_component camera_sensor[] = {
+ #ifdef CONFIG_SPECTRA_SENSOR
+-	{&cam_res_mgr_init, &cam_res_mgr_exit},
+-	{&cam_cci_init_module, &cam_cci_exit_module},
+-	{&cam_csiphy_init_module, &cam_csiphy_exit_module},
+-	{&cam_tpg_init_module, &cam_tpg_exit_module},
+-	{&cam_actuator_driver_init, &cam_actuator_driver_exit},
+-	{&cam_sensor_driver_init, &cam_sensor_driver_exit},
+-	{&cam_eeprom_driver_init, &cam_eeprom_driver_exit},
+-	{&cam_ois_driver_init, &cam_ois_driver_exit},
+-	{&cam_flash_init_module, &cam_flash_exit_module},
++	{.init = &cam_res_mgr_init, .exit = &cam_res_mgr_exit},
++	{.init = &cam_cci_init_module, .exit = &cam_cci_exit_module},
++	{.init = &cam_csiphy_init_module, .exit = &cam_csiphy_exit_module},
++	{.init = &cam_tpg_init_module, .exit = &cam_tpg_exit_module},
++	{.init = &cam_actuator_driver_init, .exit = &cam_actuator_driver_exit},
++	{.init = &cam_sensor_driver_init, .exit = &cam_sensor_driver_exit},
++	{.init = &cam_eeprom_driver_init, .exit = &cam_eeprom_driver_exit},
++	{.init = &cam_ois_driver_init, .exit = &cam_ois_driver_exit},
++	{.init = &cam_flash_init_module, .exit = &cam_flash_exit_module},
+ #endif
+ };
+ 
+ static const struct camera_submodule_component camera_icp[] = {
+ #ifdef CONFIG_SPECTRA_ICP
+-	{&cam_icp_v1_init_module, &cam_icp_v1_exit_module},
+-	{&cam_icp_v2_init_module, &cam_icp_v2_exit_module},
+-	{&cam_ipe_init_module, &cam_ipe_exit_module},
+-	{&cam_bps_init_module, &cam_bps_exit_module},
+-	{&cam_ofe_init_module, &cam_ofe_exit_module},
+-	{&cam_icp_init_module, &cam_icp_exit_module},
++	{.init = &cam_icp_v1_init_module, .exit = &cam_icp_v1_exit_module},
++	{.init = &cam_icp_v2_init_module, .exit = &cam_icp_v2_exit_module},
++	{.init = &cam_ipe_init_module, .exit = &cam_ipe_exit_module},
++	{.init = &cam_bps_init_module, .exit = &cam_bps_exit_module},
++	{.init = &cam_ofe_init_module, .exit = &cam_ofe_exit_module},
++	{.init = &cam_icp_init_module, .exit = &cam_icp_exit_module},
+ #endif
+ };
+ 
+ static const struct camera_submodule_component camera_ope[] = {
+ #ifdef CONFIG_SPECTRA_OPE
+-	{&cam_ope_init_module, &cam_ope_exit_module},
+-	{&cam_ope_subdev_init_module, &cam_ope_subdev_exit_module},
++	{.init = &cam_ope_init_module, .exit = &cam_ope_exit_module},
++	{.init = &cam_ope_subdev_init_module, .exit = &cam_ope_subdev_exit_module},
+ #endif
+ };
+ 
+ static const struct camera_submodule_component camera_cre[] = {
+ #ifdef CONFIG_SPECTRA_CRE
+-	{&cam_cre_init_module, &cam_cre_exit_module},
+-	{&cam_cre_subdev_init_module, &cam_cre_subdev_exit_module},
++	{.init = &cam_cre_init_module, .exit = &cam_cre_exit_module},
++	{.init = &cam_cre_subdev_init_module, .exit = &cam_cre_subdev_exit_module},
+ #endif
+ };
+ static const struct camera_submodule_component camera_jpeg[] = {
+ #ifdef CONFIG_SPECTRA_JPEG
+-	{&cam_jpeg_enc_init_module, &cam_jpeg_enc_exit_module},
+-	{&cam_jpeg_dma_init_module, &cam_jpeg_dma_exit_module},
+-	{&cam_jpeg_dev_init_module, &cam_jpeg_dev_exit_module},
++	{.init = &cam_jpeg_enc_init_module, .exit = &cam_jpeg_enc_exit_module},
++	{.init = &cam_jpeg_dma_init_module, .exit = &cam_jpeg_dma_exit_module},
++	{.init = &cam_jpeg_dev_init_module, .exit = &cam_jpeg_dev_exit_module},
+ #endif
+ };
+ 
+ static const struct camera_submodule_component camera_fd[] = {
+ #ifdef CONFIG_SPECTRA_FD
+-	{&cam_fd_hw_init_module, &cam_fd_hw_exit_module},
+-	{&cam_fd_dev_init_module, &cam_fd_dev_exit_module},
++	{.init = &cam_fd_hw_init_module, .exit = &cam_fd_hw_exit_module},
++	{.init = &cam_fd_dev_init_module, .exit = &cam_fd_dev_exit_module},
+ #endif
+ };
+ 
+ static const struct camera_submodule_component camera_lrme[] = {
+ #ifdef CONFIG_SPECTRA_LRME
+-	{&cam_lrme_hw_init_module, &cam_lrme_hw_exit_module},
+-	{&cam_lrme_dev_init_module, &cam_lrme_dev_exit_module},
++	{.init = &cam_lrme_hw_init_module, .exit = &cam_lrme_hw_exit_module},
++	{.init = &cam_lrme_dev_init_module, .exit = &cam_lrme_dev_exit_module},
+ #endif
+ };
+ 
+ static const struct camera_submodule_component camera_custom[] = {
+ #ifdef CONFIG_SPECTRA_CUSTOM
+-	{&cam_custom_hw_sub_module_init, &cam_custom_hw_sub_module_exit},
+-	{&cam_custom_csid_driver_init, &cam_custom_csid_driver_exit},
+-	{&cam_custom_dev_init_module, &cam_custom_dev_exit_module},
++	{.init = &cam_custom_hw_sub_module_init, .exit = &cam_custom_hw_sub_module_exit},
++	{.init = &cam_custom_csid_driver_init, .exit = &cam_custom_csid_driver_exit},
++	{.init = &cam_custom_dev_init_module, .exit = &cam_custom_dev_exit_module},
+ #endif
+ };
+ 
+ static const struct camera_submodule_component camera_presil[] = {
+ #ifdef CONFIG_CAM_PRESIL
+-	{&cam_presil_framework_dev_init_from_main, &cam_presil_framework_dev_exit_from_main},
++	{.init = &cam_presil_framework_dev_init_from_main, .exit = &cam_presil_framework_dev_exit_from_main},
+ #endif
+ };
+ 
+diff --git a/qcom/opensource/dataipa/drivers/platform/msm/ipa/ipa_clients/ipa_usb.c b/qcom/opensource/dataipa/drivers/platform/msm/ipa/ipa_clients/ipa_usb.c
+index 481956651aa95d66c3c6b29f81e00ece83b90ac3..cb7b12ac55024c8ce40c73cbe860a7278dca527a 100644
+--- a/qcom/opensource/dataipa/drivers/platform/msm/ipa/ipa_clients/ipa_usb.c
++++ b/qcom/opensource/dataipa/drivers/platform/msm/ipa/ipa_clients/ipa_usb.c
+@@ -2754,13 +2754,13 @@ bool ipa_usb_is_teth_prot_connected(enum ipa_usb_teth_prot usb_teth_prot)
+ EXPORT_SYMBOL(ipa_usb_is_teth_prot_connected);
+ 
+ static struct ipa_usb_ops usb_ops = {
+-	ipa_usb_init_teth_prot,
+-	ipa_usb_xdci_connect,
+-	ipa_usb_xdci_disconnect,
+-	ipa_usb_deinit_teth_prot,
+-	ipa_usb_xdci_suspend,
+-	ipa_usb_xdci_resume,
+-	ipa_usb_is_teth_prot_connected,
++	.init_teth_prot = ipa_usb_init_teth_prot,
++	.xdci_connect = ipa_usb_xdci_connect,
++	.xdci_disconnect = ipa_usb_xdci_disconnect,
++	.deinit_teth_prot = ipa_usb_deinit_teth_prot,
++	.xdci_suspend = ipa_usb_xdci_suspend,
++	.xdci_resume = ipa_usb_xdci_resume,
++	.ipa_usb_is_teth_prot_connected = ipa_usb_is_teth_prot_connected,
+ };
+ 
+ int ipa3_usb_init(void)
+diff --git a/qcom/opensource/dataipa/drivers/platform/msm/ipa/ipa_v3/dump/ipa5.5/ipa_reg_dump.h b/qcom/opensource/dataipa/drivers/platform/msm/ipa/ipa_v3/dump/ipa5.5/ipa_reg_dump.h
+index cfa940c95d171a36483a9ea1496c35c3326caf22..9e7cea2ea0befe2a0c726a9ed2e3fc91321f964e 100644
+--- a/qcom/opensource/dataipa/drivers/platform/msm/ipa/ipa_v3/dump/ipa5.5/ipa_reg_dump.h
++++ b/qcom/opensource/dataipa/drivers/platform/msm/ipa/ipa_v3/dump/ipa5.5/ipa_reg_dump.h
+@@ -2126,10 +2126,10 @@ struct reg_access_funcs_s {
+  * NOTE: The table below defines all access combinations.
+  */
+ static struct reg_access_funcs_s io_matrix[] = {
+-	{ act_read, act_write }, /* the AA_COMBO */
+-	{ act_read, nop_write }, /* the AN_COMBO */
+-	{ nop_read, act_write }, /* the NA_COMBO */
+-	{ nop_read, nop_write }, /* the NN_COMBO */
++	{ .read = act_read, .write = act_write }, /* the AA_COMBO */
++	{ .read = act_read, .write = nop_write }, /* the AN_COMBO */
++	{ .read = nop_read, .write = act_write }, /* the NA_COMBO */
++	{ .read = nop_read, .write = nop_write }, /* the NN_COMBO */
+ };
+ 
+ /*
+diff --git a/qcom/opensource/dataipa/drivers/platform/msm/ipa/ipa_v3/ipahal/ipahal_hw_stats.c b/qcom/opensource/dataipa/drivers/platform/msm/ipa/ipa_v3/ipahal/ipahal_hw_stats.c
+index 786e928cf4b825b9798cd2bb278ad41513ed1ce6..4a6936ba4f048665c86c5627a433bdfc9c54be14 100644
+--- a/qcom/opensource/dataipa/drivers/platform/msm/ipa/ipa_v3/ipahal/ipahal_hw_stats.c
++++ b/qcom/opensource/dataipa/drivers/platform/msm/ipa/ipa_v3/ipahal/ipahal_hw_stats.c
+@@ -925,77 +925,77 @@ static struct ipahal_hw_stats_obj
+ 	ipahal_hw_stats_objs[IPA_HW_MAX][IPAHAL_HW_STATS_MAX] = {
+ 	/* IPAv4 */
+ 	[IPA_HW_v4_0][IPAHAL_HW_STATS_QUOTA] = {
+-		ipahal_generate_init_pyld_quota,
+-		ipahal_get_offset_quota,
+-		ipahal_parse_stats_quota
++		.generate_init_pyld = ipahal_generate_init_pyld_quota,
++		.get_offset = ipahal_get_offset_quota,
++		.parse_stats = ipahal_parse_stats_quota
+ 	},
+ 	[IPA_HW_v4_0][IPAHAL_HW_STATS_TETHERING] = {
+-		ipahal_generate_init_pyld_tethering,
+-		ipahal_get_offset_tethering,
+-		ipahal_parse_stats_tethering
++		.generate_init_pyld = ipahal_generate_init_pyld_tethering,
++		.get_offset = ipahal_get_offset_tethering,
++		.parse_stats = ipahal_parse_stats_tethering
+ 	},
+ 	[IPA_HW_v4_0][IPAHAL_HW_STATS_FNR] = {
+-		ipahal_generate_init_pyld_flt_rt,
+-		ipahal_get_offset_flt_rt,
+-		ipahal_parse_stats_flt_rt
++		.generate_init_pyld = ipahal_generate_init_pyld_flt_rt,
++		.get_offset = ipahal_get_offset_flt_rt,
++		.parse_stats = ipahal_parse_stats_flt_rt
+ 	},
+ 	[IPA_HW_v4_0][IPAHAL_HW_STATS_DROP] = {
+-		ipahal_generate_init_pyld_drop,
+-		ipahal_get_offset_drop,
+-		ipahal_parse_stats_drop
++		.generate_init_pyld = ipahal_generate_init_pyld_drop,
++		.get_offset = ipahal_get_offset_drop,
++		.parse_stats = ipahal_parse_stats_drop
+ 	},
+ 
+ 	/* IPAv4_5 */
+ 	[IPA_HW_v4_5][IPAHAL_HW_STATS_QUOTA] = {
+-		ipahal_generate_init_pyld_quota,
+-		ipahal_get_offset_quota,
+-		ipahal_parse_stats_quota
++		.generate_init_pyld = ipahal_generate_init_pyld_quota,
++		.get_offset = ipahal_get_offset_quota,
++		.parse_stats = ipahal_parse_stats_quota
+ 	},
+ 	[IPA_HW_v4_5][IPAHAL_HW_STATS_FNR] = {
+-		ipahal_generate_init_pyld_flt_rt_v4_5,
+-		ipahal_get_offset_flt_rt_v4_5,
+-		ipahal_parse_stats_flt_rt_v4_5
++		.generate_init_pyld = ipahal_generate_init_pyld_flt_rt_v4_5,
++		.get_offset = ipahal_get_offset_flt_rt_v4_5,
++		.parse_stats = ipahal_parse_stats_flt_rt_v4_5
+ 	},
+ 	[IPA_HW_v4_5][IPAHAL_HW_STATS_TETHERING] = {
+-		ipahal_generate_init_pyld_tethering,
+-		ipahal_get_offset_tethering,
+-		ipahal_parse_stats_tethering
++		.generate_init_pyld = ipahal_generate_init_pyld_tethering,
++		.get_offset = ipahal_get_offset_tethering,
++		.parse_stats = ipahal_parse_stats_tethering
+ 	},
+ 	[IPA_HW_v4_5][IPAHAL_HW_STATS_DROP] = {
+-		ipahal_generate_init_pyld_drop,
+-		ipahal_get_offset_drop,
+-		ipahal_parse_stats_drop
++		.generate_init_pyld = ipahal_generate_init_pyld_drop,
++		.get_offset = ipahal_get_offset_drop,
++		.parse_stats = ipahal_parse_stats_drop
+ 	},
+ 
+ 	/* IPAv5_0 */
+ 	[IPA_HW_v5_0][IPAHAL_HW_STATS_TETHERING] = {
+-		ipahal_generate_init_pyld_tethering_v5_0,
+-		ipahal_get_offset_tethering_v5_0,
+-		ipahal_parse_stats_tethering_v5_0
++		.generate_init_pyld = ipahal_generate_init_pyld_tethering_v5_0,
++		.get_offset = ipahal_get_offset_tethering_v5_0,
++		.parse_stats = ipahal_parse_stats_tethering_v5_0
+ 	},
+ 	[IPA_HW_v5_0][IPAHAL_HW_STATS_QUOTA] = {
+-		ipahal_generate_init_pyld_quota_v5_0,
+-		ipahal_get_offset_quota_v5_0,
+-		ipahal_parse_stats_quota_v5_0
++		.generate_init_pyld = ipahal_generate_init_pyld_quota_v5_0,
++		.get_offset = ipahal_get_offset_quota_v5_0,
++		.parse_stats = ipahal_parse_stats_quota_v5_0
+ 	},
+ 	[IPA_HW_v5_0][IPAHAL_HW_STATS_DROP] = {
+-		ipahal_generate_init_pyld_drop_v5_0,
+-		ipahal_get_offset_drop_v5_0,
+-		ipahal_parse_stats_drop_v5_0
++		.generate_init_pyld = ipahal_generate_init_pyld_drop_v5_0,
++		.get_offset = ipahal_get_offset_drop_v5_0,
++		.parse_stats = ipahal_parse_stats_drop_v5_0
+ 	},
+ 
+ 	/* IPAv5_2 */
+ 	[IPA_HW_v5_2][IPAHAL_HW_STATS_TETHERING] = {
+-		ipahal_generate_init_pyld_tethering_v5_2,
+-		ipahal_get_offset_tethering_v5_0,
+-		ipahal_parse_stats_tethering_v5_0
++		.generate_init_pyld = ipahal_generate_init_pyld_tethering_v5_2,
++		.get_offset = ipahal_get_offset_tethering_v5_0,
++		.parse_stats = ipahal_parse_stats_tethering_v5_0
+ 	},
+ 
+ 	/* IPAv5_5 */
+ 	[IPA_HW_v5_5][IPAHAL_HW_STATS_TETHERING] = {
+-		ipahal_generate_init_pyld_tethering_v5_0,
+-		ipahal_get_offset_tethering_v5_0,
+-		ipahal_parse_stats_tethering_v5_0
++		.generate_init_pyld = ipahal_generate_init_pyld_tethering_v5_0,
++		.get_offset = ipahal_get_offset_tethering_v5_0,
++		.parse_stats = ipahal_parse_stats_tethering_v5_0
+ 	},
+ };
+ 
+diff --git a/qcom/opensource/dataipa/drivers/platform/msm/ipa/ipa_v3/ipahal/ipahal_nat.c b/qcom/opensource/dataipa/drivers/platform/msm/ipa/ipa_v3/ipahal/ipahal_nat.c
+index 53e5efb0f9486956b959f37a7f85cc25bd6ae8d1..899b83bf7becfaaa32b28fa3d1bb8a627b034a58 100644
+--- a/qcom/opensource/dataipa/drivers/platform/msm/ipa/ipa_v3/ipahal/ipahal_nat.c
++++ b/qcom/opensource/dataipa/drivers/platform/msm/ipa/ipa_v3/ipahal/ipahal_nat.c
+@@ -318,52 +318,52 @@ struct ipahal_nat_obj {
+ static struct ipahal_nat_obj ipahal_nat_objs[IPA_HW_MAX][IPA_NAT_MAX] = {
+ 	/* IPAv3 */
+ 	[IPA_HW_v3_0][IPAHAL_NAT_IPV4] = {
+-			ipa_nat_ipv4_entry_size_v_3_0,
+-			ipa_nat_ipv4_is_entry_zeroed_v_3_0,
+-			ipa_nat_ipv4_is_entry_valid_v_3_0,
+-			ipa_nat_ipv4_stringify_entry_v_3_0
++			.entry_size = ipa_nat_ipv4_entry_size_v_3_0,
++			.is_entry_zeroed = ipa_nat_ipv4_is_entry_zeroed_v_3_0,
++			.is_entry_valid = ipa_nat_ipv4_is_entry_valid_v_3_0,
++			.stringify_entry = ipa_nat_ipv4_stringify_entry_v_3_0
+ 		},
+ 	[IPA_HW_v3_0][IPAHAL_NAT_IPV4_INDEX] = {
+-			ipa_nat_ipv4_index_entry_size_v_3_0,
+-			ipa_nat_ipv4_is_index_entry_zeroed_v_3_0,
+-			ipa_nat_ipv4_is_index_entry_valid_v_3_0,
+-			ipa_nat_ipv4_index_stringify_entry_v_3_0
++			.entry_size = ipa_nat_ipv4_index_entry_size_v_3_0,
++			.is_entry_zeroed = ipa_nat_ipv4_is_index_entry_zeroed_v_3_0,
++			.is_entry_valid = ipa_nat_ipv4_is_index_entry_valid_v_3_0,
++			.stringify_entry = ipa_nat_ipv4_index_stringify_entry_v_3_0
+ 		},
+ 
+ 	/* IPAv4 */
+ 	[IPA_HW_v4_0][IPAHAL_NAT_IPV4] = {
+-			ipa_nat_ipv4_entry_size_v_3_0,
+-			ipa_nat_ipv4_is_entry_zeroed_v_3_0,
+-			ipa_nat_ipv4_is_entry_valid_v_3_0,
+-			ipa_nat_ipv4_stringify_entry_v_4_0
++			.entry_size = ipa_nat_ipv4_entry_size_v_3_0,
++			.is_entry_zeroed = ipa_nat_ipv4_is_entry_zeroed_v_3_0,
++			.is_entry_valid = ipa_nat_ipv4_is_entry_valid_v_3_0,
++			.stringify_entry = ipa_nat_ipv4_stringify_entry_v_4_0
+ 		},
+ 	[IPA_HW_v4_0][IPAHAL_NAT_IPV4_PDN] = {
+-			ipa_nat_ipv4_pdn_entry_size_v_4_0,
+-			ipa_nat_ipv4_is_pdn_entry_zeroed_v_4_0,
+-			ipa_nat_ipv4_is_pdn_entry_valid_v_4_0,
+-			ipa_nat_ipv4_pdn_stringify_entry_v_4_0,
+-			ipa_nat_ipv4_pdn_construct_entry_v_4_0,
+-			ipa_nat_ipv4_pdn_parse_entry_v_4_0
++			.entry_size = ipa_nat_ipv4_pdn_entry_size_v_4_0,
++			.is_entry_zeroed = ipa_nat_ipv4_is_pdn_entry_zeroed_v_4_0,
++			.is_entry_valid = ipa_nat_ipv4_is_pdn_entry_valid_v_4_0,
++			.stringify_entry = ipa_nat_ipv4_pdn_stringify_entry_v_4_0,
++			.construct_entry = ipa_nat_ipv4_pdn_construct_entry_v_4_0,
++			.parse_entry = ipa_nat_ipv4_pdn_parse_entry_v_4_0
+ 		},
+ 	[IPA_HW_v4_0][IPAHAL_NAT_IPV6CT] = {
+-			ipa_nat_ipv6ct_entry_size_v_4_0,
+-			ipa_nat_ipv6ct_is_entry_zeroed_v_4_0,
+-			ipa_nat_ipv6ct_is_entry_valid_v_4_0,
+-			ipa_nat_ipv6ct_stringify_entry_v_4_0
++			.entry_size = ipa_nat_ipv6ct_entry_size_v_4_0,
++			.is_entry_zeroed = ipa_nat_ipv6ct_is_entry_zeroed_v_4_0,
++			.is_entry_valid = ipa_nat_ipv6ct_is_entry_valid_v_4_0,
++			.stringify_entry = ipa_nat_ipv6ct_stringify_entry_v_4_0
+ 		},
+ 
+ 	/* IPAv4.5 */
+ 	[IPA_HW_v4_5][IPAHAL_NAT_IPV4] = {
+-			ipa_nat_ipv4_entry_size_v_3_0,
+-			ipa_nat_ipv4_is_entry_zeroed_v_3_0,
+-			ipa_nat_ipv4_is_entry_valid_v_3_0,
+-			ipa_nat_ipv4_stringify_entry_v_4_5
++			.entry_size = ipa_nat_ipv4_entry_size_v_3_0,
++			.is_entry_zeroed = ipa_nat_ipv4_is_entry_zeroed_v_3_0,
++			.is_entry_valid = ipa_nat_ipv4_is_entry_valid_v_3_0,
++			.stringify_entry = ipa_nat_ipv4_stringify_entry_v_4_5
+ 		},
+ 	[IPA_HW_v4_5][IPAHAL_NAT_IPV6CT] = {
+-			ipa_nat_ipv6ct_entry_size_v_4_0,
+-			ipa_nat_ipv6ct_is_entry_zeroed_v_4_0,
+-			ipa_nat_ipv6ct_is_entry_valid_v_4_0,
+-			ipa_nat_ipv6ct_stringify_entry_v_4_5
++			.entry_size = ipa_nat_ipv6ct_entry_size_v_4_0,
++			.is_entry_zeroed = ipa_nat_ipv6ct_is_entry_zeroed_v_4_0,
++			.is_entry_valid = ipa_nat_ipv6ct_is_entry_valid_v_4_0,
++			.stringify_entry = ipa_nat_ipv6ct_stringify_entry_v_4_5
+ 		}
+ };
+ 
+diff --git a/qcom/opensource/display-drivers/msm/sde/sde_encoder.c b/qcom/opensource/display-drivers/msm/sde/sde_encoder.c
+index a639029de45255c05eab547071395312b3386047..b17d016d20f3d495b15a3aa4b978f77908a29146 100644
+--- a/qcom/opensource/display-drivers/msm/sde/sde_encoder.c
++++ b/qcom/opensource/display-drivers/msm/sde/sde_encoder.c
+@@ -7003,10 +7003,10 @@ static int sde_encoder_setup_display(struct sde_encoder_virt *sde_enc,
+ 	int i = 0;
+ 	enum sde_intf_type intf_type;
+ 	struct sde_encoder_virt_ops parent_ops = {
+-		sde_encoder_vblank_callback,
+-		sde_encoder_underrun_callback,
+-		sde_encoder_frame_done_callback,
+-		_sde_encoder_get_qsync_fps_callback,
++		.handle_vblank_virt = sde_encoder_vblank_callback,
++		.handle_underrun_virt = sde_encoder_underrun_callback,
++		.handle_frame_done = sde_encoder_frame_done_callback,
++		.get_qsync_fps = _sde_encoder_get_qsync_fps_callback,
+ 	};
+ 	struct sde_enc_phys_init_params phys_params;
+ 
+diff --git a/qcom/opensource/display-drivers/msm/sde/sde_reg_dma.c b/qcom/opensource/display-drivers/msm/sde/sde_reg_dma.c
+index c9967b18b990606adcacf81ec1fff42186b279e6..a9823226a56c96910c9ef0107ce3c56916633244 100644
+--- a/qcom/opensource/display-drivers/msm/sde/sde_reg_dma.c
++++ b/qcom/opensource/display-drivers/msm/sde/sde_reg_dma.c
+@@ -84,11 +84,17 @@ static void default_dump_reg(void)
+ static void set_default_dma_ops(struct sde_hw_reg_dma *reg_dma)
+ {
+ 	const static struct sde_hw_reg_dma_ops ops = {
+-		default_check_support, default_setup_payload,
+-		default_kick_off, default_reset, default_alloc_reg_dma_buf,
+-		default_dealloc_reg_dma, default_buf_reset_reg_dma,
+-		default_last_command, default_last_command_sb,
+-		default_dump_reg};
++		.check_support = default_check_support,
++		.setup_payload = default_setup_payload,
++		.kick_off = default_kick_off,
++		.reset = default_reset,
++		.alloc_reg_dma_buf = default_alloc_reg_dma_buf,
++		.dealloc_reg_dma = default_dealloc_reg_dma,
++		.reset_reg_dma_buf = default_buf_reset_reg_dma,
++		.last_command = default_last_command,
++		.last_command_sb = default_last_command_sb,
++		.dump_regs = default_dump_reg,
++	};
+ 	memcpy(&reg_dma->ops, &ops, sizeof(ops));
+ }
+ 
+diff --git a/qcom/opensource/securemsm-kernel/crypto-qti/qce50.c b/qcom/opensource/securemsm-kernel/crypto-qti/qce50.c
+index f6cebed842281f679ea0fd65e7a9113d3649c056..9cb863acc85e729a2b81a49183a96af0e1251644 100644
+--- a/qcom/opensource/securemsm-kernel/crypto-qti/qce50.c
++++ b/qcom/opensource/securemsm-kernel/crypto-qti/qce50.c
+@@ -5425,7 +5425,10 @@ static int _qce_resume(void *handle)
+ 	return rc;
+ }
+ 
+-struct qce_pm_table qce_pm_table  = {_qce_suspend, _qce_resume};
++struct qce_pm_table qce_pm_table = {
++	.suspend = _qce_suspend,
++	.resume = _qce_resume,
++};
+ EXPORT_SYMBOL(qce_pm_table);
+ 
+ int qce_aead_req(void *handle, struct qce_req *q_req)

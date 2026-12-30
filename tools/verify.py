@@ -285,20 +285,20 @@ def run(root):
         require(all(re.fullmatch("[0-9a-f]{64}", init[p]) for p in ("init", "system/bin/snapuserd_ramdisk",
                 "system/bin/modprobe", "system/bin/toolbox_ramdisk")), "First-stage binaries")
         require(vendor["fstab"] == sha(target / COMMON / "init/fstab.qcom")
-                and vendor["modules.load"] == 123 and vendor["modules.load.recovery"] == 373
-                and vendor["modules"] == vendor["dependencies_checked"] == 373 and vendor["elf_checked"] >= 4,
+                and vendor["modules.load"] == 123 and vendor["modules.load.recovery"] == 365
+                and vendor["modules"] == vendor["dependencies_checked"] == 365 and vendor["elf_checked"] >= 4,
                 "Vendor ramdisk metadata")
         result["soong_boot"] = images
-        print("Partial boot report: boot v4, init_boot, vendor_boot (373 modules), DTBO; vbmeta chain unverified")
+        print("Partial boot report: boot v4, init_boot, vendor_boot (365 modules), DTBO; vbmeta chain unverified")
     if (out / "android-dlkm.json").exists():
         dlkm = json.loads((out / "android-dlkm.json").read_text())
         require(dlkm["partial"] and not dlkm["flashable"] and not dlkm["vbmeta_chain_verified"], "DLKM state")
-        for partition, count in (("system_dlkm", 60), ("vendor_dlkm", 344)):
+        for partition, count in (("system_dlkm", 60), ("vendor_dlkm", 336)):
             part = dlkm[partition]
             require(part["verified_modules"] == part["load"] == count and part["bytes"] > 0
                     and re.fullmatch("[0-9a-f]{64}", part["sha256"]), partition)
         result["soong_dlkm"] = dlkm
-        print("Partial EROFS reports: system_dlkm 60/60; vendor_dlkm 344/344")
+        print("Partial EROFS reports: system_dlkm 60/60; vendor_dlkm 336/336")
     if (out / "android-full.json").exists():
         from checks.check_plan import OTA as partitions, LOCATIONS
         full = json.loads((out / "android-full.json").read_text())

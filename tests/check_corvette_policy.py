@@ -8,24 +8,63 @@ import unittest
 
 from compat import disable_xtra
 from checks.cne import CNE_XML, restrict_cne, verify_cne
-from checks.qualcomm import QCC_APP_LIBS, disable_xtwifi, exclude_qcc_libs, verify_qualcomm
+from checks.qualcomm import QCC_APP_LIBS, disable_xtwifi, restrict_init, restrict_product, verify_diagnostics, verify_qualcomm
 
 
 class PolicyTests(unittest.TestCase):
     def test_qcc_selection(self):
         mk = TOP / "vendor/oneplus/sm8650-common/sm8650-common-vendor.mk"
-        result = exclude_qcc_libs(mk.read_bytes())
-        self.assertEqual(exclude_qcc_libs(result), result)
+        result = restrict_product(mk.read_bytes())
+        self.assertEqual(restrict_product(result), result)
+        self.assertNotIn(b"diag-router", result)
+        self.assertNotIn(b"vendor.qti.diag.rc", result)
+        prefix = b"    vendor/oneplus/sm8650-common/proprietary/vendor/etc/init/"
+        next_rc = prefix + b"vendor.qti.hardware.alarm-service.rc:"
+        previous = result.replace(next_rc, prefix + b"vendor.qti.diag.rc:$(TARGET_COPY_OUT_VENDOR)/etc/init/vendor.qti.diag.rc \\\n" + next_rc)
+        previous = previous.replace(b"    dspservice \\\n", b"    diag-router \\\n    dspservice \\\n")
+        self.assertEqual(restrict_product(previous), result)
         agent = b"    libqcc_file_agent_sys \\\n"
-        previous = result.replace(agent, b"    libqcc \\\n" + agent +
+        previous = previous.replace(agent, b"    libqcc \\\n" + agent +
                                   b"    libqccdme \\\n    libqccfileservice \\\n")
         self.assertNotEqual(previous, result)
-        self.assertEqual(exclude_qcc_libs(previous), result)
+        self.assertEqual(restrict_product(previous), result)
         names = {line.strip().removesuffix(b" \\").decode() for line in result.splitlines()}
         self.assertFalse(names & QCC_APP_LIBS)
         self.assertTrue({"libqcc_sdk", "libqcc_file_agent_sys", "qcc-vendor", "qms"} <= names)
         with self.assertRaises(ValueError):
-            exclude_qcc_libs(result + b"# unexpected change\n")
+            restrict_product(result + b"# unexpected change\n")
+
+    def test_diagnostics(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            tree = Path(tmp)
+            vendor = tree / "VENDOR/etc/init/hw"
+            vendor.mkdir(parents=True)
+            (vendor / "init.qcom.rc").write_bytes((TOP / "device/oneplus/sm8650-common/init/init.qcom.rc").read_bytes())
+            odm = tree / "ODM/etc/init"
+            odm.mkdir(parents=True)
+            for device, name, count in (("sm8650-common", "init.network.rc", 5),
+                                        ("corvette", "init.camera_process.rc", 3)):
+                data = (TOP / "vendor/oneplus" / device / "proprietary/odm/etc/init" / name).read_bytes()
+                result = restrict_init(name, data)
+                self.assertEqual(restrict_init(name, result), result)
+                self.assertEqual(result.count(b" 0770 "), count)
+                self.assertNotIn(b"0777", result)
+                self.assertNotIn(b"diag_mdlog", result)
+                self.assertNotIn(b"suid_dumpable", result)
+                if name == "init.network.rc":
+                    self.assertIn(b"write /sys/bus/coresight/reset_source_sink 1", result)
+                    self.assertNotRegex(result, rb"(?:chmod|chown).*?/sys/bus/coresight/")
+                with self.assertRaises(ValueError):
+                    restrict_init(name, result + b"\n")
+                (odm / name).write_bytes(result)
+            verify_diagnostics(tree)
+            for path in ("VENDOR/bin/diag-router", "VENDOR/etc/init/vendor.qti.diag.rc", "VENDOR/bin/diag_mdlog"):
+                extra = tree / path
+                extra.parent.mkdir(parents=True, exist_ok=True)
+                extra.touch()
+                with self.assertRaisesRegex(ValueError, "diagnostic component"):
+                    verify_diagnostics(tree)
+                extra.unlink()
 
     def test_qualcomm_release(self):
         src = TOP / "vendor/oneplus/sm8650-common/proprietary"
